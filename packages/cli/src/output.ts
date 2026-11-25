@@ -44,7 +44,7 @@ const PRIORITY_ICONS: Record<TaskPriority, string> = {
 const displayId = (task: Pick<Task, "id" | "shortId">): string =>
 	task.shortId ?? task.id;
 
-export const formatTaskLine = (task: Thread): string => {
+const formatTaskLine = (task: Thread): string => {
 	const due = ThreadAttr.deadline(task);
 	const deadline = due ? ` 📅 ${Deadline.format(due, Runtime.timezone())}` : "";
 	const tagList = ThreadAttr.tags(task);
