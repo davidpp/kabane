@@ -8,7 +8,8 @@ import type { ChecklistProgress } from "@kabane/checklist";
 import {
 	TASK_PRIORITY_DISPLAY,
 	TASK_STATE_DISPLAY,
-	type Task,
+	type Thread,
+	ThreadAttr,
 } from "@kabane/core";
 import type { ActivityCard } from "@kabane/extension";
 import {
@@ -217,7 +218,7 @@ const caretFor = (row: BoardNav.VisibleRow): string => {
 	return row.expanded ? "▾ " : "▸ ";
 };
 
-// Task id -> shortId over every loaded row, children included. Built once per render from the sections
+// Thread id -> shortId over every loaded row, children included. Built once per render from the sections
 // the board already holds: `loadBoard` queries all seven states regardless of the `f` filter, so a
 // CLOSED parent hidden from the current view is still in here to be named. A parent past the archive
 // cap isn't loaded at all, hence the miss path in `rowMeta`.
@@ -225,7 +226,7 @@ export const shortIdIndex = (
 	sections: BoardData.BoardSection[],
 ): Map<string, string> => {
 	const index = new Map<string, string>();
-	const add = (task: Task): void => {
+	const add = (task: Thread): void => {
 		if (task.shortId) index.set(task.id, task.shortId);
 	};
 	for (const section of sections) {
@@ -246,7 +247,7 @@ export const shortIdIndex = (
 // and a second arrow with a different meaning costs more to read than the one word it saves. When the
 // parent isn't loaded at all (past the archive cap) there is no id to name, so the row says only what
 // is certain — it is a subtask — rather than guessing at why its parent is absent.
-const orphanMeta = (task: Task, parentShortId?: string): string => {
+const orphanMeta = (task: Thread, parentShortId?: string): string => {
 	if (!task.parentTaskId) return "";
 	return parentShortId ? ` · in ${parentShortId}` : " · subtask";
 };
@@ -301,7 +302,7 @@ const rowLabels = (
 		link: columns.link ? (linked ? LINK_GLYPH : LINK_BLANK) : "",
 		ai: touched ? AI_GLYPH : "",
 		meta: rowMeta(row, parentShortId),
-		review: task.needsReview ? " · review" : "",
+		review: ThreadAttr.needsReview(task) ? " · review" : "",
 		// Row badges echo the header strip, which animates the same cards.
 		badge: cards[0] ? cardBadge(cards[0], RUNNING_ECHO) : null,
 		more: moreBadge(cards.length - 1, RUNNING_ECHO),
@@ -424,7 +425,10 @@ const Row = ({
 	const task = row.task;
 	const style = rowStyle(
 		selected,
-		priorityColor(TASK_PRIORITY_DISPLAY[task.priority].color, theme),
+		priorityColor(
+			TASK_PRIORITY_DISPLAY[ThreadAttr.priority(task)].color,
+			theme,
+		),
 		theme,
 		touched,
 	);

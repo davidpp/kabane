@@ -1,6 +1,6 @@
 /** @jsxImportSource @opentui/react */
 import { expect, test } from "bun:test";
-import type { Task } from "@kabane/core";
+import type { Thread } from "@kabane/core";
 import type { ActivityCard, TriggerDescriptor } from "@kabane/extension";
 import { type CapturedSpan, type RGBA, TextAttributes } from "@opentui/core";
 import { BoardActivity } from "./activity";
@@ -1084,7 +1084,7 @@ test("Board under a kind filter that finds nothing says 'no matches', not that t
 // JCAB-30. A subtask whose parent never rendered it is promoted to depth 0; without a marker it reads
 // as a genuine root item, which is false. These pin the marker, not just the row's presence.
 const visibleRow = (
-	task: Task,
+	task: Thread,
 	over: Partial<BoardNav.VisibleRow> = {},
 ): BoardNav.VisibleRow => ({
 	task,

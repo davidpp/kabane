@@ -1,6 +1,7 @@
 // Headless test harness: mount a React node into an OpenTUI test renderer and capture frames.
 // Delegates to @opentui/react/test-utils testRender, which wraps the mount in React act() so the
 // reconciler commits synchronously (a hand-rolled createRoot().render() does not flush in tests).
+import { Planner, type TaskDraft, type Thread } from "@kabane/core";
 import {
 	createTestRenderer,
 	type TestRendererSetup,
@@ -77,4 +78,17 @@ export const pumpUntil = async (
 	// Silently returning a stale frame here makes the real failure surface somewhere else entirely,
 	// two seconds later — say which wait gave up, and on what.
 	throw new Error(`pumpUntil gave up. Last frame:\n${frame}`);
+};
+
+/** File a task through core, then read it back as the board reads it: a thread. */
+export const addThread = async (
+	basePath: string,
+	draft: TaskDraft,
+): Promise<Thread> => {
+	const added = await Planner.addTask(basePath, draft);
+	if (!added.ok) throw added.error;
+	const thread = await Planner.getThread(basePath, added.value.id);
+	if (!thread.ok) throw thread.error;
+	if (!thread.value) throw new Error(`${added.value.id} does not show`);
+	return thread.value;
 };

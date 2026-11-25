@@ -3,7 +3,7 @@
 // The copilot (sibling issues) prepends `render(ctx)` to every prompt, so this is the one place that
 // decides what "the selection" means. `project` and `render` are pure; `load` is the wrapper that
 // fetches the briefs.
-import { ok, type Result, TASK_STATE_DISPLAY, type Task } from "@kabane/core";
+import { ok, type Result, TASK_STATE_DISPLAY, type Thread } from "@kabane/core";
 import { BoardData } from "./data";
 import { BoardNav } from "./nav";
 
@@ -40,7 +40,7 @@ export namespace BoardContext {
 	export const PER_BRIEF_CAP = 6000;
 	export const TOTAL_BRIEF_CAP = 24000;
 
-	const refOf = (task: Task): Ref => ({
+	const refOf = (task: Thread): Ref => ({
 		id: task.id,
 		shortId: task.shortId ?? task.id.slice(0, 8),
 		title: task.title,
@@ -49,7 +49,7 @@ export namespace BoardContext {
 	const taskById = (
 		sections: BoardData.BoardSection[],
 		id: string,
-	): Task | undefined => {
+	): Thread | undefined => {
 		for (const section of sections) {
 			for (const { task, children } of section.rows) {
 				if (task.id === id) return task;

@@ -9,17 +9,17 @@
 import { afterAll, beforeAll, expect, it } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ok, Planner, type Task } from "@kabane/core";
+import { ok, Planner, type Thread } from "@kabane/core";
 import type { ActivityCard, ActivitySource } from "@kabane/extension";
 import { App } from "./app";
 import { BoardNav } from "./nav";
 import { dropDb, freshDb } from "./test-db";
-import { pumpUntil, renderTest } from "./testing";
+import { addThread, pumpUntil, renderTest } from "./testing";
 
 const BASE = join(tmpdir(), `kabane-board-answer-${crypto.randomUUID()}`);
 
 const QUESTION_ID = "loop:q-1";
-let child: Task | undefined;
+let child: Thread | undefined;
 
 beforeAll(async () => {
 	await freshDb(BASE);
@@ -29,14 +29,12 @@ beforeAll(async () => {
 		state: "in_progress",
 	});
 	if (!parent.ok) throw parent.error;
-	const asked = await Planner.addTask(BASE, {
+	child = await addThread(BASE, {
 		title: "Child",
 		kind: "issue",
 		state: "in_progress",
 		parentTaskId: parent.value.id,
 	});
-	if (!asked.ok) throw asked.error;
-	child = asked.value;
 });
 
 afterAll(() => dropDb(BASE));

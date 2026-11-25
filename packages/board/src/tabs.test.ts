@@ -1,29 +1,28 @@
-// The tab bar and the attention queue through the same reducer the keyboard and the mouse drive:
-// which tab is on screen, where `!` lands, what a banner's digits answer and when it clears.
 import { describe, expect, it } from "bun:test";
-import { TASK_STATE_DISPLAY, type Task } from "@kabane/core";
+import { TASK_STATE_DISPLAY, type Thread } from "@kabane/core";
 import type { ActivityCard } from "@kabane/extension";
 import { BoardNav } from "./nav";
 import type { CopilotPermission } from "./ports";
+// The tab bar and the attention queue through the same reducer the keyboard and the mouse drive:
+// which tab is on screen, where `!` lands, what a banner's digits answer and when it clears.
+import { Fixtures } from "./stories/fixtures";
 import { BoardTabs } from "./tabs";
 
 // What the copilot is blocked on, in queue order.
 const requests = (s: BoardNav.BoardState) =>
 	s.copilot.asks.map((ask) => ask.request);
 
-const task = (id: string, shortId: string): Task => ({
-	id,
-	shortId,
-	title: `Task ${shortId}`,
-	kind: "issue",
-	state: "in_progress",
-	priority: "normal",
-	provenance: { source: "human", discoveredAt: "2026-10-10T00:00:00.000Z" },
-	needsReview: false,
-	tags: [],
-	createdAt: "2026-10-10T00:00:00.000Z",
-	updatedAt: "2026-10-10T00:00:00.000Z",
-});
+const task = (id: string, shortId: string): Thread =>
+	Fixtures.task({
+		id,
+		shortId,
+		title: `Thread ${shortId}`,
+		kind: "issue",
+		state: "in_progress",
+		priority: "normal",
+		createdAt: "2026-10-10T00:00:00.000Z",
+		updatedAt: "2026-10-10T00:00:00.000Z",
+	});
 
 // JREP-1 is the loop's parent; JREP-3 a subtask its session asks about; JREP-9 has nothing to do
 // with the loop and its own agent asks about it.

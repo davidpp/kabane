@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { Checklist, type ChecklistItemView } from "@kabane/checklist";
-import { Planner, ScopeUri, type Task, type TaskDraft } from "@kabane/core";
+import { Planner, ScopeUri, type TaskDraft, type Thread } from "@kabane/core";
 import { BoardData } from "./data";
+import { Fixtures } from "./stories/fixtures";
 import { dropDb, freshDb } from "./test-db";
 
 const TEST_BASE = join(import.meta.dir, ".test-data");
@@ -18,21 +19,19 @@ const sectionFor = (
 ): BoardData.BoardSection | undefined =>
 	sections.find((s) => s.state === state);
 
-// Minimal Task for the pure-assembly tests (no DB).
-const task = (over: Partial<Task> = {}): Task => ({
-	id: "01H000000000000000000000AA",
-	shortId: "MILL-1",
-	title: "A task",
-	kind: "issue",
-	state: "next",
-	priority: "normal",
-	provenance: { source: "human", discoveredAt: new Date().toISOString() },
-	needsReview: false,
-	tags: [],
-	createdAt: new Date().toISOString(),
-	updatedAt: new Date().toISOString(),
-	...over,
-});
+// Minimal Thread for the pure-assembly tests (no DB).
+const task = (over: Fixtures.TaskInput = {}): Thread =>
+	Fixtures.task({
+		id: "01H000000000000000000000AA",
+		shortId: "MILL-1",
+		title: "A task",
+		kind: "issue",
+		state: "next",
+		priority: "normal",
+		createdAt: new Date().toISOString(),
+		updatedAt: new Date().toISOString(),
+		...over,
+	});
 
 describe("BoardData.assembleSections (pure)", () => {
 	it("groups top-level tasks into their state sections, dropping empty ones", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { TASK_STATE_DISPLAY, type Task } from "@kabane/core";
+import { TASK_STATE_DISPLAY, type Thread } from "@kabane/core";
 import type { TriggerDescriptor } from "@kabane/extension";
 import { BoardChecklist } from "./checklist";
 import { CopilotLog } from "./copilot-log";
@@ -9,6 +9,7 @@ import type { DetailModel } from "./detail-model";
 import { BoardNav } from "./nav";
 import type { CopilotElicitation, CopilotPermission } from "./ports";
 import { BoardPrompt } from "./prompt";
+import { Fixtures } from "./stories/fixtures";
 import { BoardTabs } from "./tabs";
 
 // What the copilot is blocked on, in queue order.
@@ -19,22 +20,20 @@ const requests = (s: BoardNav.BoardState) =>
 // wall-clock stamp makes two of them differ whenever the calls straddle a millisecond.
 const AT = "2026-01-01T00:00:00.000Z";
 
-const task = (over: Partial<Task> = {}): Task => ({
-	id: "01H000000000000000000000AA",
-	shortId: "MILL-1",
-	title: "A task",
-	kind: "issue",
-	state: "next",
-	priority: "normal",
-	provenance: { source: "human", discoveredAt: AT },
-	needsReview: false,
-	tags: [],
-	createdAt: AT,
-	updatedAt: AT,
-	...over,
-});
+const task = (over: Fixtures.TaskInput = {}): Thread =>
+	Fixtures.task({
+		id: "01H000000000000000000000AA",
+		shortId: "MILL-1",
+		title: "A task",
+		kind: "issue",
+		state: "next",
+		priority: "normal",
+		createdAt: AT,
+		updatedAt: AT,
+		...over,
+	});
 
-const row = (t: Task, children: Task[] = []): BoardData.BoardRow => ({
+const row = (t: Thread, children: Thread[] = []): BoardData.BoardRow => ({
 	task: t,
 	children,
 });
@@ -3130,7 +3129,7 @@ describe("the copilot's fingerprint on the rows it changed (`✦ ai`)", () => {
 	const after = "2026-09-12T10:00:01.000Z";
 
 	// One parent with the rest as its subtasks, so a single helper covers both depths.
-	const board = (turn: BoardNav.CopilotTurn, rows: Task[]) =>
+	const board = (turn: BoardNav.CopilotTurn, rows: Thread[]) =>
 		state({
 			sections: sections({ next: [row(rows[0] ?? task(), rows.slice(1))] }),
 			copilot: copilotState({ turn, actor: ACTOR }),

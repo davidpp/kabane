@@ -23,7 +23,9 @@ import {
 	type TaskLink,
 	type TaskQuery,
 	type TaskState,
+	type TaskUpdate,
 	type TaskWorkLog,
+	type Thread,
 	type UpstreamLink,
 } from "@kabane/core";
 import {
@@ -79,8 +81,8 @@ export namespace BoardData {
 	// A visible top-level row plus its (depth-2, no deeper) subtasks. Planner nesting is one level, so
 	// `children` never nest further.
 	export type BoardRow = {
-		task: Task;
-		children: Task[];
+		task: Thread;
+		children: Thread[];
 	};
 
 	export type BoardSection = {
@@ -116,15 +118,15 @@ export namespace BoardData {
 	// `subtasks` are the children of the visible top-level tasks (fetched separately so done children
 	// under an open parent still show).
 	export const assembleSections = (
-		tasksByState: Partial<Record<SectionState, Task[]>>,
-		subtasks: Task[],
+		tasksByState: Partial<Record<SectionState, Thread[]>>,
+		subtasks: Thread[],
 	): BoardSection[] => {
 		const visibleIds = new Set<string>();
 		for (const state of SECTION_STATES) {
 			for (const task of tasksByState[state] ?? []) visibleIds.add(task.id);
 		}
 
-		const childrenByParent = new Map<string, Task[]>();
+		const childrenByParent = new Map<string, Thread[]>();
 		// The ids that ACTUALLY ended up under a parent. This, not "the parent exists", is what earns
 		// the dedupe below: a subtask only renders under its parent when it is in that parent's list.
 		const attachedIds = new Set<string>();
@@ -168,7 +170,7 @@ export namespace BoardData {
 		basePath: string,
 		filters: BoardFilters = {},
 	): Promise<Result<BoardSection[]>> => {
-		const tasksByState: Partial<Record<SectionState, Task[]>> = {};
+		const tasksByState: Partial<Record<SectionState, Thread[]>> = {};
 		const parentIds: string[] = [];
 		for (const state of SECTION_STATES) {
 			const closed = isClosed(state);
@@ -181,7 +183,7 @@ export namespace BoardData {
 				orderBy: closed ? "updatedAt" : "createdAt",
 				orderDir: "desc",
 			};
-			const result = await Planner.queryTasks(basePath, query);
+			const result = await Planner.queryThreads(basePath, query);
 			if (!result.ok) return result;
 			tasksByState[state] = result.value;
 			// Archive rows render FLAT (search results, not a tree): skipping them as subtask roots
@@ -222,10 +224,10 @@ export namespace BoardData {
 		basePath: string,
 		parentIds: readonly string[],
 		kind: ItemKind | undefined,
-	): Promise<Result<Task[]>> => {
-		const subtasks: Task[] = [];
+	): Promise<Result<Thread[]>> => {
+		const subtasks: Thread[] = [];
 		for (const parentId of parentIds) {
-			const result = await Planner.queryTasks(basePath, {
+			const result = await Planner.queryThreads(basePath, {
 				parentTaskId: parentId,
 				kind,
 				includeClosed: true,
@@ -244,14 +246,14 @@ export namespace BoardData {
 	const heldTask = async (
 		basePath: string,
 		{ held, scopeUri, kind }: BoardFilters,
-		tasksByState: Partial<Record<SectionState, Task[]>>,
-	): Promise<Result<Task | undefined>> => {
+		tasksByState: Partial<Record<SectionState, Thread[]>>,
+	): Promise<Result<Thread | undefined>> => {
 		if (held === undefined) return ok(undefined);
 		const loaded = Object.values(tasksByState).some((tasks) =>
 			tasks.some((task) => task.id === held),
 		);
 		if (loaded) return ok(undefined);
-		const found = await Planner.getTask(basePath, held);
+		const found = await Planner.getThread(basePath, held);
 		if (!found.ok) return found;
 		const task = found.value;
 		const matches =
@@ -263,8 +265,8 @@ export namespace BoardData {
 
 	// Every open job on the device, whatever its scope or its board filters, oldest first: the Jobs
 	// tab's rows. A paused one (someday) included; a closed one is no longer a job.
-	export const loadJobs = async (basePath: string): Promise<Result<Task[]>> =>
-		Planner.queryTasks(basePath, {
+	export const loadJobs = async (basePath: string): Promise<Result<Thread[]>> =>
+		Planner.queryThreads(basePath, {
 			kind: "job",
 			includeDeferred: true,
 			limit: OPEN_LIMIT,
@@ -278,8 +280,8 @@ export namespace BoardData {
 		basePath: string,
 		query: string,
 		filters: BoardFilters = {},
-	): Promise<Result<Task[]>> => {
-		return Planner.searchTasks(basePath, query, {
+	): Promise<Result<Thread[]>> => {
+		return Planner.searchThreads(basePath, query, {
 			scopeUri: filters.scopeUri,
 			limit: 50,
 		});
@@ -299,7 +301,7 @@ export namespace BoardData {
 	 * over as records so the view can place each one once.
 	 */
 	export type DetailRecords = {
-		task: Task;
+		task: Thread;
 		// Its timeline, every kind, oldest first: comments, handoffs, and kinds no module declares.
 		entries: TaskEntry[];
 		// The entry kinds the host's modules declare, in registration order: which of them the
@@ -308,10 +310,10 @@ export namespace BoardData {
 		workLogs: TaskWorkLog[];
 		links: TaskLink[];
 		// The parent and every linked task, for naming them in the meta lines.
-		neighbors: Task[];
+		neighbors: Thread[];
 		upstream: UpstreamLink[];
 		// The task's children, oldest first, closed and deferred ones included.
-		subtasks: Task[];
+		subtasks: Thread[];
 		// The curated input context (PRD, ADR, research…), as identities: label, kind and ref.
 		contextRefs: TaskContextRef[];
 		// The decisions agents filed on it (`kabane_ask`), every status, oldest first.
@@ -385,7 +387,7 @@ export namespace BoardData {
 	// A parent with more subtasks than this is a plan, and the view names the first ones only.
 	const SUBTASK_LIMIT = 200;
 
-	const neighborIds = (task: Task, links: TaskLink[]): string[] => {
+	const neighborIds = (task: Thread, links: TaskLink[]): string[] => {
 		const ids = new Set<string>();
 		if (task.parentTaskId) ids.add(task.parentTaskId);
 		for (const link of links)
@@ -400,7 +402,7 @@ export namespace BoardData {
 		basePath: string,
 		id: string,
 	): Promise<Result<DetailRecords>> => {
-		const task = await Planner.getTask(basePath, id);
+		const task = await Planner.getThread(basePath, id);
 		if (!task.ok) return task;
 		if (!task.value) return err(new Error(`task ${id} not found`));
 		const [
@@ -417,7 +419,7 @@ export namespace BoardData {
 			Planner.getWorkLogs(basePath, id),
 			Planner.getLinksForTask(basePath, id),
 			Planner.getUpstreamLinksForTask(basePath, id),
-			Planner.queryTasks(basePath, {
+			Planner.queryThreads(basePath, {
 				parentTaskId: task.value.id,
 				includeClosed: true,
 				includeDeferred: true,
@@ -437,7 +439,7 @@ export namespace BoardData {
 		if (!contextRefs.ok) return contextRefs;
 		if (!questions.ok) return questions;
 		if (!checklist.ok) return checklist;
-		const neighbors = await Planner.getTasks(
+		const neighbors = await Planner.getThreads(
 			basePath,
 			neighborIds(task.value, links.value),
 		);
@@ -613,7 +615,7 @@ export namespace BoardData {
 	export const applyUndo = async (
 		basePath: string,
 		id: string,
-		patch: Partial<Pick<Task, "state" | "needsReview" | "verification">>,
+		patch: Partial<Pick<TaskUpdate, "state" | "needsReview" | "verification">>,
 	): Promise<Result<Task | null>> => {
 		return Planner.updateTask(basePath, id, patch);
 	};
