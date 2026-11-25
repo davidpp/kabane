@@ -1,13 +1,13 @@
 # 0006: Core's record is four tables with open kinds and keys, so a new need adds data and leaves core's schema alone
 
-- Status: accepted as amended (natural keys, links folded into refs), 2026-11-24.
+- Status: accepted as amended (natural keys, links folded into refs), 2026-11-25.
 - Implementation: 2.0.0-beta.0 stores tasks in the four record tables and syncs them. It shipped
   addressed questions, claims, keyed plans and whole-device export and rebuild.
 - Date: 2026-11-23
 - Issue: none filed yet
 - Companion: ADR 0007 (proposed) says how agents wait and how work continues on this record.
   The two are separate because 0007 replaces ADR 0002 and works on today's schema.
-- Decided by: David on JCAB-652:5, 2026-11-24: "Accept 0006 as amended (natural keys, links
+- Decided by: David on JCAB-652:5, 2026-11-25: "Accept 0006 as amended (natural keys, links
   folded into refs)." Drafted by Claude from the 2026-11-23 discussion with David. Reviewed by
   Codex (gpt-6.2-astra) the same day: accept with changes, listed in
   `wiki/record-primitives.md`.
