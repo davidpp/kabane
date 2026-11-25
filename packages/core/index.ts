@@ -66,6 +66,7 @@ export {
 	ResponseFormatSchema,
 	taskReceipt,
 	serializedBytes,
+	taskOf,
 } from "./task-output";
 export { PageOptionsSchema, type TaskPage } from "./storage/task-pages";
 export { fingerprintText } from "./storage/read-fingerprint";

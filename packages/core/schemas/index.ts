@@ -149,6 +149,8 @@ export {
 	type VerificationStatus,
 	VerificationStatusSchema,
 } from "./task";
+// A thread as clients read it, and its attributes
+export { type Thread, ThreadAttr, type ThreadAttributes } from "./thread";
 // Private upstream-link schemas
 export {
 	UPSTREAM_PROVIDERS,

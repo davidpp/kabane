@@ -15,12 +15,20 @@ import { RecordRead } from "./record";
 
 type Row = Record<string, unknown>;
 
-export namespace TaskRows {
-	/** Visible task rows for the thread ids `seed` (SQL over `params`) names. */
-	export const where = (db: Db, seed: string, params: string[]): Row[] =>
-		db
-			.query<Row, string[]>(
-				`${RecordRead.visibleAmongSql(seed)},
+/**
+ * Visible rows of `table`, keyed by thread id, for the thread ids `seed` (SQL
+ * over `params`) names, its `parent` column read as the record places it.
+ */
+export const placedRows = (
+	db: Db,
+	table: typeof TABLES.task_rows | typeof TABLES.threads,
+	parent: "parent_task_id" | "parent_id",
+	seed: string,
+	params: string[],
+): Row[] =>
+	db
+		.query<Row, string[]>(
+			`${RecordRead.visibleAmongSql(seed)},
 				 up(start, node) AS (
 				   SELECT t.id, t.parent_id FROM ${TABLES.threads} t
 				    WHERE t.id IN (SELECT id FROM visible_threads) AND t.parent_id IS NOT NULL
@@ -34,17 +42,22 @@ export namespace TaskRows {
 				 )
 				 SELECT r.*,
 				        CASE WHEN b.id IS NOT NULL OR p.id IS NULL THEN NULL
-				             ELSE r.parent_task_id END AS placed_parent
-				   FROM ${TABLES.task_rows} r
+				             ELSE r.${parent} END AS placed_parent
+				   FROM ${table} r
 				   JOIN visible_threads v ON v.id = r.id
 				   LEFT JOIN breaker b ON b.id = r.id
-				   LEFT JOIN ${TABLES.threads} p ON p.id = r.parent_task_id`,
-			)
-			.all(...params)
-			.map(({ placed_parent, ...row }) => ({
-				...row,
-				parent_task_id: placed_parent,
-			}));
+				   LEFT JOIN ${TABLES.threads} p ON p.id = r.${parent}`,
+		)
+		.all(...params)
+		.map(({ placed_parent, ...row }) => ({
+			...row,
+			[parent]: placed_parent,
+		}));
+
+export namespace TaskRows {
+	/** Visible task rows for the thread ids `seed` (SQL over `params`) names. */
+	export const where = (db: Db, seed: string, params: string[]): Row[] =>
+		placedRows(db, TABLES.task_rows, "parent_task_id", seed, params);
 
 	/** The visible task row `id` or `short_id` names, or undefined. */
 	export const byIdOrShortId = (db: Db, key: string): Row | undefined =>
