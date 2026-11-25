@@ -1,7 +1,7 @@
 import { Planner } from "@kabane/core";
 import { conciseSuccess, failure, success, usage } from "@kabane/extension";
 import type { Command } from "../context";
-import { formatTaskLine } from "../output";
+import { writtenLine } from "../output";
 import { responseFormat } from "../response-format";
 
 export const done: Command = {
@@ -30,9 +30,8 @@ export const done: Command = {
 		});
 		if (!updated.ok) return failure(updated.error);
 		if (!updated.value) return failure(`No task found: ${input}`);
-		return success(
-			updated.value,
-			`✅ Completed ${formatTaskLine(updated.value)}`,
-		);
+		const line = await writtenLine(ctx.store, updated.value.id);
+		if (!line.ok) return failure(line.error);
+		return success(updated.value, `✅ Completed ${line.value}`);
 	},
 };

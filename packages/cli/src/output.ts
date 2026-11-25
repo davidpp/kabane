@@ -8,8 +8,14 @@
 import {
 	DEFAULT_ENTRY_KIND,
 	Deadline,
+	err,
+	ok,
+	Planner,
+	type Result,
 	Runtime,
 	type Task,
+	type Thread,
+	ThreadAttr,
 	type TaskEntry,
 	type TaskLink,
 	type TaskPriority,
@@ -38,25 +44,37 @@ const PRIORITY_ICONS: Record<TaskPriority, string> = {
 const displayId = (task: Pick<Task, "id" | "shortId">): string =>
 	task.shortId ?? task.id;
 
-export const formatTaskLine = (task: Task): string => {
-	const deadline = task.deadline
-		? ` 📅 ${Deadline.format(task.deadline, Runtime.timezone())}`
-		: "";
-	const tags = task.tags.length > 0 ? ` [${task.tags.join(", ")}]` : "";
+export const formatTaskLine = (task: Thread): string => {
+	const due = ThreadAttr.deadline(task);
+	const deadline = due ? ` 📅 ${Deadline.format(due, Runtime.timezone())}` : "";
+	const tagList = ThreadAttr.tags(task);
+	const tags = tagList.length > 0 ? ` [${tagList.join(", ")}]` : "";
 	const assignee = task.assignee ? ` @${task.assignee}` : "";
-	const review = task.needsReview ? " 👀" : "";
+	const review = ThreadAttr.needsReview(task) ? " 👀" : "";
 	const subtask = task.parentTaskId ? " ↳" : "";
 	const kind = { task: "", issue: "🔧", job: "⏱" }[task.kind];
-	return `${subtask}${STATE_ICONS[task.state]} ${PRIORITY_ICONS[task.priority]} ${kind}${displayId(task)}  ${task.title}${assignee}${review}${deadline}${tags}`;
+	return `${subtask}${STATE_ICONS[task.state]} ${PRIORITY_ICONS[ThreadAttr.priority(task)]} ${kind}${displayId(task)}  ${task.title}${assignee}${review}${deadline}${tags}`;
+};
+
+/** The line for a task a command just wrote, read back as its thread. */
+export const writtenLine = async (
+	store: string,
+	id: string,
+): Promise<Result<string>> => {
+	const thread = await Planner.getThread(store, id);
+	if (!thread.ok) return thread;
+	return thread.value
+		? ok(formatTaskLine(thread.value))
+		: err(new Error(`No task found: ${id}`));
 };
 
 export const formatTaskList = (
-	tasks: Task[],
+	tasks: Thread[],
 	empty = "No tasks found.",
 ): string =>
 	tasks.length === 0 ? empty : tasks.map(formatTaskLine).join("\n");
 
-export const formatTaskDetail = (task: Task): string => {
+export const formatTaskDetail = (task: Thread): string => {
 	const lines: string[] = [];
 	if (task.shortId) {
 		lines.push(`ID: ${task.shortId}`, `Thread ID: ${task.id}`);
@@ -68,24 +86,26 @@ export const formatTaskDetail = (task: Task): string => {
 	lines.push(
 		`Kind: ${task.kind}`,
 		`State: ${task.state}`,
-		`Priority: ${task.priority}`,
+		`Priority: ${ThreadAttr.priority(task)}`,
 	);
 	if (task.scopeUri) lines.push(`Scope: ${task.scopeUri}`);
 	if (task.parentTaskId) lines.push(`Parent: ${task.parentTaskId}`);
-	if (task.projectId) lines.push(`Project: ${task.projectId}`);
+	const projectId = ThreadAttr.projectId(task);
+	if (projectId) lines.push(`Project: ${projectId}`);
 	if (task.assignee) lines.push(`Assignee: ${task.assignee}`);
-	if (task.deadline)
-		lines.push(
-			`Deadline: ${Deadline.format(task.deadline, Runtime.timezone())}`,
-		);
-	if (task.deferUntil) lines.push(`Deferred until: ${task.deferUntil}`);
-	if (task.tags.length > 0) lines.push(`Tags: ${task.tags.join(", ")}`);
-	if (task.needsReview) lines.push("Needs review: yes");
-	lines.push(
-		`Source: ${task.provenance.source}${task.provenance.discoveredBy ? ` (${task.provenance.discoveredBy})` : ""}`,
-	);
+	const deadline = ThreadAttr.deadline(task);
+	if (deadline)
+		lines.push(`Deadline: ${Deadline.format(deadline, Runtime.timezone())}`);
+	const deferUntil = ThreadAttr.deferUntil(task);
+	if (deferUntil) lines.push(`Deferred until: ${deferUntil}`);
+	const tags = ThreadAttr.tags(task);
+	if (tags.length > 0) lines.push(`Tags: ${tags.join(", ")}`);
+	if (ThreadAttr.needsReview(task)) lines.push("Needs review: yes");
+	const { source, discoveredBy } = ThreadAttr.provenance(task);
+	lines.push(`Source: ${source}${discoveredBy ? ` (${discoveredBy})` : ""}`);
 	lines.push(`Created: ${task.createdAt}`, `Updated: ${task.updatedAt}`);
-	if (task.completedAt) lines.push(`Completed: ${task.completedAt}`);
+	const completedAt = ThreadAttr.completedAt(task);
+	if (completedAt) lines.push(`Completed: ${completedAt}`);
 	return lines.join("\n");
 };
 

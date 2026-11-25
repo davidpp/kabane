@@ -5,6 +5,7 @@ import {
 	Planner,
 	type Result,
 	Runtime,
+	taskOf,
 } from "@kabane/core";
 import { failure, success, usage } from "@kabane/extension";
 import type { Command } from "../context";
@@ -54,7 +55,7 @@ export const show: Command = {
 		const input = args.positionals[0];
 		if (!input) return usage("Task ID required", show.usage);
 
-		const task = await Planner.getTask(ctx.store, input);
+		const task = await Planner.getThread(ctx.store, input);
 		if (!task.ok) return failure(task.error);
 		if (!task.value) return failure(`No task found: ${input}`);
 		const id = task.value.id;
@@ -91,7 +92,7 @@ export const show: Command = {
 
 		return success(
 			{
-				task: task.value,
+				task: taskOf(task.value),
 				links: links.value,
 				comments: comments.value,
 				workLogs: logs.value,
