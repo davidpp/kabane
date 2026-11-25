@@ -1,6 +1,6 @@
 # The record as four tables: columns, reasons, and the four uses walked through
 
-Design record for ADR 0006 (proposed). Version 2.0.0-beta.0 shipped the four record tables and
+Design record for ADR 0006 (accepted). Version 2.0.0-beta.0 shipped the four record tables and
 their sync rules, migration 14, questions as addressed entries, claim and release entries,
 keyed plans, and whole-device export and rebuild. Counts come from David's tracker
 database, read on 2026-11-23. They are used for cost and risk only. Low use of a field so far is
