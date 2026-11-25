@@ -1691,7 +1691,7 @@ export namespace BoardNav {
 		return { ...next, selectedId: nearestSurvivor(oldRows, newRows, oldIndex) };
 	};
 
-	// FTS tier-2 merge: splice tasks from Planner.searchTasks into their state's section as extra
+	// FTS tier-2 merge: splice threads from Planner.searchThreads into their state's section as extra
 	// flat rows (no subtask fetch — FTS results are a ranked list, not a tree). Dedupes by id against
 	// already-loaded rows. Stale-query guard: if the board's active query has moved on since the FTS
 	// call fired, the merge no-ops (the classic async-race; pure fn so the test is trivial). Sections

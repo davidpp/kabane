@@ -545,13 +545,13 @@ extension, with the file's path.
 
 ```ts
 interface OpenRequests {
-  subscribe(open: (task: Task) => void): () => void;
+  subscribe(open: (task: Thread) => void): () => void;
 }
 ```
 
 How something outside a running board shows the human an issue. The board subscribes once its
 first load is in and unsubscribes as it comes down. The host resolves the id, so `open` gets the
-task itself. Each request lands the way `enter` on its row would, from wherever the board is:
+thread itself, as `Planner.getThread` reads it. Each request lands the way `enter` on its row would, from wherever the board is:
 
 - Help, the dispatch picker or form, a card's or a question's prompt, and a `/` being typed close.
 - A card's tab gives the screen back to the tracker, and its tab stays open.
