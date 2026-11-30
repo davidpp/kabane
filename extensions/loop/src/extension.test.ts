@@ -242,7 +242,7 @@ describe("kabane loop status, after a landing", () => {
 });
 
 describe("kabane loop status, its claims", () => {
-	it("says what ran each claim, with where its model came from, and why an errored one ended", async () => {
+	it("says how the review was sized, what ran each claim, with where its model came from, and why an errored one ended", async () => {
 		const config = LoopConfig.Schema.safeParse({});
 		if (!config.success) throw config.error;
 		const at = new Date().toISOString();
@@ -297,10 +297,14 @@ describe("kabane loop status, its claims", () => {
 			inboxRead: 0,
 			steering: Steering.INITIAL,
 			gateRuns: [],
+			reviewSize: { size: "small", reasons: ["36 lines in 1 file"] },
 		});
 		if (!created.ok) throw created.error;
 
 		const shown = await kabaneLoop("status", "run-1");
+		expect(shown.text?.split("\n")).toContain(
+			"  review sized small: 36 lines in 1 file",
+		);
 
 		// Whole lines: a substring would let an unwanted suffix such as `done: K-8 is done` through.
 		const claimLines = (shown.text ?? "")

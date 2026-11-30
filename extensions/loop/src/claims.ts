@@ -1347,6 +1347,7 @@ export namespace Claims {
 		const reads = [
 			["diff", "--stat", "--no-color", base],
 			["diff", "--numstat", base],
+			["diff", "--name-only", "--no-renames", base],
 			["ls-files", "--others", "--exclude-standard"],
 		];
 		const run = ctx.deps.git ?? Worktree.git;
@@ -1362,15 +1363,43 @@ export namespace Claims {
 				);
 			texts.push(read.value.trim());
 		}
-		const [stat = "", numstat = "", untracked = ""] = texts;
-		return ok(
-			Review.diff(
-				base,
-				stat,
-				numstat,
-				untracked.split("\n").filter((f) => f !== ""),
-			),
+		const [stat = "", numstat = "", names = "", untracked = ""] = texts;
+		const list = (text: string) => text.split("\n").filter((f) => f !== "");
+		return ok(Review.diff(base, stat, numstat, list(names), list(untracked)));
+	};
+
+	/**
+	 * Size the run's change from `base` (`Review.size`), store it and put it on the trace. Undefined
+	 * when git cannot read the diff: the run then reviews as it did before sizing.
+	 */
+	export const sizeReview = async (
+		ctx: Ctx,
+		base: string,
+	): Promise<Review.Sized | undefined> => {
+		const diff = await triageDiff(ctx, base);
+		if (!diff.ok) return undefined;
+		const claimed = new Map<string, number>();
+		for (const c of ctx.run.claims)
+			if (!RunStore.reviews(c) && c.outcome !== "interrupted")
+				claimed.set(c.shortId, (claimed.get(c.shortId) ?? 0) + 1);
+		const sized = Review.size(
+			diff.value,
+			{
+				reclaimed: [...claimed].flatMap(([id, n]) => (n > 1 ? [id] : [])),
+				continued:
+					ctx.run.continuationsUsed > 0 ||
+					ctx.run.claims.some((c) => c.continuations > 0),
+				red: ctx.run.gateRuns.some((r) => !r.ok),
+			},
+			ctx.run.config.review.risky,
 		);
+		RunState.save(ctx, { ...ctx.run, reviewSize: sized });
+		RunState.event(ctx, {
+			task: ctx.run.parentShortId,
+			type: "review",
+			summary: Review.sizeLine(sized),
+		});
+		return sized;
 	};
 
 	/**
@@ -1420,7 +1449,10 @@ export namespace Claims {
 				kind: "triage",
 				lenses,
 				diff: diff.value,
-				tiers: LoopConfig.tierNames(ctx.run.config),
+				tiers: Review.offered(
+					LoopConfig.tierNames(ctx.run.config),
+					ctx.run.reviewSize,
+				),
 			},
 			route: { tier },
 			summary: `${routed(harness, undefined, tier)} triages the review of ${label(plan.parent)}: ${diff.value.files} ${diff.value.files === 1 ? "file" : "files"} and ${diff.value.lines} ${diff.value.lines === 1 ? "line" : "lines"} changed, through ${Brief.lensNames(lenses.map((l) => l.name))}`,

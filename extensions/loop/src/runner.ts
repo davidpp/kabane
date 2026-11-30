@@ -515,7 +515,8 @@ export namespace Runner {
 	};
 
 	/**
-	 * Start the triage: undefined once it has started, else why not. Never on a review already
+	 * Size the change, then start the triage, or for a small change plan every lens in one
+	 * session without one: undefined once either is done, else why not. Never on a review already
 	 * under way (a run resumed by a kabane that triages, mid-review), nor without a base to diff.
 	 */
 	const triage = async (
@@ -526,6 +527,14 @@ export namespace Runner {
 			return "review already under way";
 		const base = ctx.run.base?.sha;
 		if (base === undefined) return "no base to diff against";
+		const sized = ctx.run.reviewSize ?? (await Claims.sizeReview(ctx, base));
+		if (sized?.size === "small") {
+			Claims.planReview(ctx, {
+				plan: Review.together(ctx.run.config.lenses),
+				notes: [],
+			});
+			return undefined;
+		}
 		const started = await Claims.triage(ctx, plan, base);
 		return started.ok
 			? undefined

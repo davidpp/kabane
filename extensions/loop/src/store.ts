@@ -246,6 +246,12 @@ export namespace RunStore {
 		 * triage.
 		 */
 		review: Review.PlanSchema.optional(),
+		/**
+		 * The change's size and its reasons (`Review.size`), measured once the gates are green and
+		 * before triage: what review the run allowed itself. Absent before the review, with
+		 * `loop.review.mode all` or one lens, and when the diff could not be read.
+		 */
+		reviewSize: Review.SizedSchema.optional(),
 		/** The last landing of the run's branch, when it was landed. */
 		landing: LandingSchema.optional(),
 		/**

@@ -198,6 +198,7 @@ describe.concurrent("config through the real CLI", () => {
 					"loop.reuse",
 					"loop.review",
 					"loop.review.mode",
+					"loop.review.risky",
 					"loop.review.tier",
 					"loop.maxWorktrees",
 					"loop.lenses",

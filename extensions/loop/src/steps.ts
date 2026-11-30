@@ -253,6 +253,7 @@ export namespace RunSteps {
 		const plan = run.review;
 		const result = plan
 			? [
+					...(run.reviewSize ? [Review.sizeLine(run.reviewSize)] : []),
 					plural(plan.groups.length, "review session"),
 					...(plan.skipped.length > 0
 						? [`${plural(plan.skipped.length, "lens", "lenses")} skipped`]

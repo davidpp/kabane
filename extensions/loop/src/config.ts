@@ -99,6 +99,12 @@ export namespace LoopConfig {
 				.describe(
 					"The tier the triage session runs at, resolved through loop.tiers like a subtask's tier: tag, so loop.review.tier triage with loop.tiers.claude.triage = haiku gives triage its own model; an unmapped tier runs on the run's model; defaults to fast.",
 				),
+			risky: z
+				.array(z.string().min(1))
+				.optional()
+				.describe(
+					"Globs of paths, relative to the project, whose change sizes the review large whatever its line count (sync or migration code, say), so triage may offer frontier; unset, no path raises the size.",
+				),
 		});
 
 	/**
@@ -279,7 +285,7 @@ export namespace LoopConfig {
 			review: makeReviewSchema(z)
 				.prefault({})
 				.describe(
-					"How much review a run gets; edit dotted keys (loop.review.mode, loop.review.tier).",
+					"How much review a run gets; edit dotted keys (loop.review.mode, loop.review.tier, loop.review.risky).",
 				),
 			failover: z
 				.enum(Harnesses.IDS)
@@ -440,7 +446,7 @@ export namespace LoopConfig {
 					.strict()
 					.prefault({})
 					.describe(
-						"How much review a run gets; edit dotted keys (loop.review.mode, loop.review.tier).",
+						"How much review a run gets; edit dotted keys (loop.review.mode, loop.review.tier, loop.review.risky).",
 					),
 			})
 			.strict()
