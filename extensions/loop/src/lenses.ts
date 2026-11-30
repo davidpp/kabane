@@ -264,11 +264,19 @@ export namespace Lenses {
 		const due = closedByFixer(config, claims, plan);
 		const byId = new Map(plan.nodes.map((n) => [n.task.id, n.task]));
 		for (const name of config.lenses) {
-			const first = claims.find((c) => c.recheck === name);
+			const first = claims.find((c) => c.recheck?.includes(name));
+			// A recheck of several lenses was given all their findings: this lens's are its own.
 			if (first)
 				due.set(
 					name,
-					(first.findings ?? []).flatMap((id) => byId.get(id) ?? []),
+					(first.findings ?? []).flatMap((id) => {
+						const task = byId.get(id);
+						return task &&
+							(first.recheck?.length === 1 ||
+								LoopPlan.lensOf(task)?.toLowerCase() === name)
+							? [task]
+							: [];
+					}),
 				);
 		}
 		return due;
@@ -288,7 +296,7 @@ export namespace Lenses {
 		return status(
 			config.lenses.filter((name) => due.has(name)),
 			claims,
-			(c) => (c.recheck === undefined ? [] : [c.recheck]),
+			(c) => c.recheck ?? [],
 		);
 	};
 }

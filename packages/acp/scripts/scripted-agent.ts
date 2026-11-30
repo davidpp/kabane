@@ -25,7 +25,9 @@
  * are one implementing session", or "the" for a single issue) gets one commit of a file in the
  * session's directory, then kabane_done on its issue through the kabane MCP server session/new
  * named, so the run's gates, merge and lenses follow. A lens, a recheck and the fixer are echoed,
- * which files and closes nothing.
+ * which files and closes nothing, except a fixer whose brief holds `scripted: close findings`
+ * (the parent's description, say): it calls kabane_done on every finding listed, so the run's
+ * rechecks follow.
  *
  * After an ask is answered it says what it received, so a flow is checkable end to end. Its first
  * reply in a session opens by saying what it is, since the pane's title names the harness id the
@@ -358,6 +360,11 @@ const runTriage = async (ctx: Context, text: string): Promise<boolean> => {
 const IMPLEMENTING =
 	/^You are (?:one|the) implementing session of kabane loop run [^\n]*\n\nYour (?:subtask|issue) is (\S+?)\. /;
 
+// `Brief.fixer` in extensions/loop/src/brief.ts: its first line, then one line per finding.
+const FIXING = /^You are the fixer session of kabane loop run /;
+const CLOSE_FINDINGS = "scripted: close findings";
+const FINDING = /^- (\S+) · /gm;
+
 // What session/new handed the session: where it works, and the MCP servers a harness connects to.
 type Opened = { cwd: string; servers: readonly Server[] };
 type Server = {
@@ -504,6 +511,21 @@ const runImplementing = async (ctx: Context, id: string): Promise<boolean> => {
 	return false;
 };
 
+/** A loop run's fixer: kabane_done on each finding its brief lists, through the run's MCP server. */
+const runFixing = async (ctx: Context, text: string): Promise<boolean> => {
+	const server = opened.get(ctx.sessionId)?.servers[0];
+	if (!server) {
+		await say(ctx, "No MCP server: every finding left open.");
+		return false;
+	}
+	const ids = [...text.matchAll(FINDING)].flatMap(([, id]) => (id ? [id] : []));
+	const closed: string[] = [];
+	for (const id of ids)
+		closed.push(`${id}: ${await callTool(server, "kabane_done", { id })}`);
+	await say(ctx, closed.join("\n") || "No finding listed.");
+	return false;
+};
+
 const INTRO =
 	"Scripted agent (packages/acp/scripts/scripted-agent.ts), not claude: the sandbox runs it under claude's harness id.\n\n";
 const introduced = new Set<string>();
@@ -517,6 +539,8 @@ const turn = async (ctx: Context, text: string): Promise<boolean> => {
 	if (text.startsWith(TRIAGE)) return runTriage(ctx, text);
 	const implementing = IMPLEMENTING.exec(text)?.[1];
 	if (implementing) return runImplementing(ctx, implementing);
+	if (FIXING.test(text) && text.includes(CLOSE_FINDINGS))
+		return runFixing(ctx, text);
 	const keyword = keywordOf(text);
 	switch (keyword) {
 		case "ask form":

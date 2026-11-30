@@ -174,8 +174,9 @@ export namespace Claims {
 		ctx: Ctx,
 		claim: RunStore.Claim,
 	): Promise<boolean> => {
-		if (claim.recheck === undefined) return false;
-		const tree = ctx.run.claims.find((c) => c.recheck === claim.recheck)?.tree;
+		const names = claim.recheck;
+		if (names === undefined) return false;
+		const tree = ctx.run.claims.find((c) => sameNames(c.recheck, names))?.tree;
 		return tree !== undefined && treeChanged(ctx, tree);
 	};
 
@@ -200,7 +201,7 @@ export namespace Claims {
 			const ended = failed
 				? { outcome: "error" as const, detail: EDITED }
 				: { outcome: "interrupted" as const, detail: exited };
-			if (failed) edited ??= `${claim.recheck}: error: ${EDITED}`;
+			if (failed) edited ??= `${claim.recheck?.join("+")}: error: ${EDITED}`;
 			RunState.patchClaim(ctx, claim.sessionId, {
 				endedAt: ctx.now().toISOString(),
 				...ended,
@@ -530,7 +531,7 @@ export namespace Claims {
 				: undefined;
 		const review =
 			work.kind === "triage"
-				? Review.decide(outcome, work.lenses, work.tiers)
+				? Review.decide(outcome, work.lenses, work.tiers, ctx.run.reviewSize)
 				: undefined;
 		return {
 			taskId: task.id,
@@ -593,7 +594,7 @@ export namespace Claims {
 						: {}),
 					...(work.kind === "recheck"
 						? {
-								recheck: work.name,
+								recheck: work.lenses.map((l) => l.name),
 								findings: work.findings.map((f) => f.id),
 							}
 						: {}),
@@ -884,13 +885,18 @@ export namespace Claims {
 
 	// Whether `claim` reviewed through exactly the group `names`, in any order: an earlier attempt at
 	// the same review.
+	const sameNames = (
+		held: readonly string[] | undefined,
+		names: readonly string[],
+	): boolean =>
+		held !== undefined &&
+		held.length === names.length &&
+		names.every((name) => held.includes(name));
+
 	const sameGroup = (
 		claim: RunStore.Claim,
 		names: readonly string[],
-	): boolean =>
-		claim.lenses !== undefined &&
-		claim.lenses.length === names.length &&
-		names.every((name) => claim.lenses?.includes(name));
+	): boolean => sameNames(claim.lenses, names);
 
 	/**
 	 * The latest pass, when it ran every gate green on the tree as it is now: what a review is told
@@ -921,11 +927,21 @@ export namespace Claims {
 		plan: LoopPlan.Plan,
 		tier?: string,
 	): Promise<Result<void>> => {
+		// A small change has no triage (`Review.size`), so each lens carries its frontmatter and may
+		// stand down in the session itself.
+		const small = ctx.run.reviewSize?.size === "small";
 		const lenses: Brief.LensPrompt[] = [];
 		for (const name of names) {
 			const prompt = Lenses.prompt(RunStore.projectRoot(ctx.run), name);
 			if (!prompt.ok) return prompt;
-			lenses.push({ name, prompt: prompt.value.text });
+			const { text, applies, always } = prompt.value;
+			lenses.push({
+				name,
+				prompt: text,
+				...(small
+					? { scope: { always, ...(applies ? { applies } : {}) } }
+					: {}),
+			});
 		}
 		const group = names.join("+");
 		const earlier = ctx.run.claims.filter((c) => sameGroup(c, names));
@@ -1007,21 +1023,27 @@ export namespace Claims {
 	};
 
 	/**
-	 * Recheck the fixer's diff through lens `name`, on the run's verifier harness, against
-	 * `findings`, the ones of the lens's the fixer closed, or the ones an interrupted recheck had. The diff runs from `base`, the commit the
+	 * Recheck the fixer's diff through lenses `names`, one or a small change's every lens, in one
+	 * session on the run's verifier harness, against `findings`, the ones of theirs the fixer
+	 * closed, or the ones an interrupted recheck had. The diff runs from `base`, the commit the
 	 * fixer started from, to the tree as it is, so a run that commits nothing still shows it. An
-	 * error when the lens's prompt cannot be read or its session cannot start.
+	 * error when a lens's prompt cannot be read or its session cannot start.
 	 */
 	export const recheck = async (
 		ctx: Ctx,
-		name: string,
+		names: readonly string[],
 		findings: readonly Task[],
 		base: string,
 		plan: LoopPlan.Plan,
 	): Promise<Result<void>> => {
-		const prompt = Lenses.prompt(RunStore.projectRoot(ctx.run), name);
-		if (!prompt.ok) return prompt;
-		const earlier = ctx.run.claims.filter((c) => c.recheck === name);
+		const lenses: Brief.LensPrompt[] = [];
+		for (const name of names) {
+			const prompt = Lenses.prompt(RunStore.projectRoot(ctx.run), name);
+			if (!prompt.ok) return prompt;
+			lenses.push({ name, prompt: prompt.value.text });
+		}
+		const name = names.join("+");
+		const earlier = ctx.run.claims.filter((c) => sameNames(c.recheck, names));
 		const harness = retryHarness(
 			ctx,
 			earlier.at(-1),
@@ -1031,7 +1053,11 @@ export namespace Claims {
 		const lane = `${name}-recheck${attempts > 0 ? `#${attempts + 1}` : ""}`;
 		const sessionId = await open(ctx, plan.parent, harness, lane, false);
 		if (sessionId === undefined)
-			return err(new Error(`the ${name} lens's recheck did not start`));
+			return err(
+				new Error(
+					`${Brief.lensNames(names)}${names.length === 1 ? "'s" : "'"} recheck did not start`,
+				),
+			);
 		const interrupted = await interruption(ctx, earlier.at(-1));
 		// From the lens's first recheck: what an interrupted one edited counts against the next.
 		const tree =
@@ -1047,15 +1073,14 @@ export namespace Claims {
 			sessionId,
 			work: {
 				kind: "recheck",
-				name,
-				prompt: prompt.value.text,
+				lenses,
 				findings,
 				base,
 				diff: await git(ctx, ["diff", "--no-color", "--no-ext-diff", base]),
 				gates: Object.keys(ctx.run.config.gates),
 				...(passed ? { passed } : {}),
 			},
-			summary: `${harness} rechecks the fixer's diff for ${findings.map(label).join(", ")} through the ${name} lens`,
+			summary: `${harness} rechecks the fixer's diff for ${findings.map(label).join(", ")} through ${Brief.lensNames(names)}`,
 		});
 		return ok(undefined);
 	};
@@ -1347,7 +1372,10 @@ export namespace Claims {
 		const reads = [
 			["diff", "--stat", "--no-color", base],
 			["diff", "--numstat", base],
-			["ls-files", "--others", "--exclude-standard"],
+			// NUL-delimited: git quotes and escapes a path with non-ASCII bytes in its line form, and
+			// a quoted path matches no `loop.review.risky` glob.
+			["diff", "--name-only", "--no-renames", "-z", base],
+			["ls-files", "--others", "--exclude-standard", "-z"],
 		];
 		const run = ctx.deps.git ?? Worktree.git;
 		const dir = RunStore.sessionDir(ctx.run);
@@ -1360,17 +1388,50 @@ export namespace Claims {
 						`\`git ${reads[i]?.join(" ")}\` failed: ${read.error.message}`,
 					),
 				);
-			texts.push(read.value.trim());
+			texts.push(read.value);
 		}
-		const [stat = "", numstat = "", untracked = ""] = texts;
+		const [stat = "", numstat = "", names = "", untracked = ""] = texts;
+		const list = (text: string) => text.split("\0").filter((f) => f !== "");
 		return ok(
-			Review.diff(
-				base,
-				stat,
-				numstat,
-				untracked.split("\n").filter((f) => f !== ""),
-			),
+			Review.diff(base, stat.trim(), numstat, list(names), list(untracked)),
 		);
+	};
+
+	/**
+	 * Size the run's change from `base` (`Review.size`), store it and put it on the trace. Undefined
+	 * when git cannot read the diff: the run then reviews as it did before sizing.
+	 */
+	export const sizeReview = async (
+		ctx: Ctx,
+		base: string,
+	): Promise<Review.Sized | undefined> => {
+		const diff = await triageDiff(ctx, base);
+		if (!diff.ok) return undefined;
+		const claimed = new Map<string, number>();
+		for (const c of ctx.run.claims)
+			if (!RunStore.reviews(c) && c.outcome !== "interrupted")
+				claimed.set(c.shortId, (claimed.get(c.shortId) ?? 0) + 1);
+		const sized = Review.size(
+			diff.value,
+			{
+				reclaimed: [...claimed].flatMap(([id, n]) => (n > 1 ? [id] : [])),
+				continued:
+					ctx.run.continuationsUsed > 0 ||
+					ctx.run.claims.some((c) => c.continuations > 0),
+				// A gate a stop killed has no exit and says nothing about the work.
+				red: ctx.run.gateRuns.some((r) =>
+					r.results.some((g) => !g.ok && g.exit !== null),
+				),
+			},
+			ctx.run.config.review.risky,
+		);
+		RunState.save(ctx, { ...ctx.run, reviewSize: sized });
+		RunState.event(ctx, {
+			task: ctx.run.parentShortId,
+			type: "review",
+			summary: Review.sizeLine(sized),
+		});
+		return sized;
 	};
 
 	/**
@@ -1420,7 +1481,10 @@ export namespace Claims {
 				kind: "triage",
 				lenses,
 				diff: diff.value,
-				tiers: LoopConfig.tierNames(ctx.run.config),
+				tiers: Review.offered(
+					LoopConfig.tierNames(ctx.run.config),
+					ctx.run.reviewSize,
+				),
 			},
 			route: { tier },
 			summary: `${routed(harness, undefined, tier)} triages the review of ${label(plan.parent)}: ${diff.value.files} ${diff.value.files === 1 ? "file" : "files"} and ${diff.value.lines} ${diff.value.lines === 1 ? "line" : "lines"} changed, through ${Brief.lensNames(lenses.map((l) => l.name))}`,

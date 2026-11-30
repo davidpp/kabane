@@ -370,8 +370,7 @@ describe("Brief on the gates a review can trust", () => {
 		Brief.recheck(
 			{
 				...subject,
-				lens: "functional",
-				prompt: "LENS",
+				lenses: [{ name: "functional", prompt: "LENS" }],
 				findings: [],
 				base: "abc123",
 				diff: "",
@@ -421,8 +420,7 @@ describe("Brief.recheck", () => {
 				tree,
 				runId: "r1",
 				parent: task("P-1", "parent"),
-				lens: "functional",
-				prompt: "# Functional lens\n",
+				lenses: [{ name: "functional", prompt: "# Functional lens\n" }],
 				findings: [
 					{ ...task("P-7", "empty input crashes"), tags: ["finding", "p1"] },
 				],

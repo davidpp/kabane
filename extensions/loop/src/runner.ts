@@ -490,7 +490,8 @@ export namespace Runner {
 	};
 
 	// Each lens due a recheck takes a free slot, as its review did, and none while paused: against
-	// the findings it rechecks (`Lenses.rechecking`), from the commit the fixer started on.
+	// the findings it rechecks (`Lenses.rechecking`), from the commit the fixer started on. A small
+	// change reviewed in one session rechecks in one too, every lens due together.
 	const startRechecks = async (
 		ctx: Ctx,
 		plan: LoopPlan.Plan,
@@ -498,24 +499,30 @@ export namespace Runner {
 	): Promise<Exit | undefined> => {
 		if (ctx.run.steering.paused) return undefined;
 		const base = Lenses.fixerBase(ctx.run.claims);
+		if (base === undefined) return undefined;
 		const closed = Lenses.rechecking(ctx.run.config, ctx.run.claims, plan);
+		const due = pending.filter((name) => closed.has(name));
+		const groups =
+			ctx.run.reviewSize?.size === "small" && due.length > 0
+				? [due]
+				: due.map((name) => [name]);
 		const slots = Budget.slots(RunStore.concurrency(ctx.run), ctx.live.size);
-		for (const name of pending.slice(0, slots)) {
-			const findings = closed.get(name);
-			if (base === undefined || findings === undefined) continue;
-			const started = await Claims.recheck(ctx, name, findings, base, plan);
+		for (const names of groups.slice(0, slots)) {
+			const findings = names.flatMap((name) => closed.get(name) ?? []);
+			const started = await Claims.recheck(ctx, names, findings, base, plan);
 			if (!started.ok)
 				return {
 					status: "stopped",
 					reason: "recheck-failed",
-					detail: `${name}: ${started.error.message}`,
+					detail: `${names.join("+")}: ${started.error.message}`,
 				};
 		}
 		return undefined;
 	};
 
 	/**
-	 * Start the triage: undefined once it has started, else why not. Never on a review already
+	 * Size the change, then start the triage, or for a small change plan every lens in one
+	 * session without one: undefined once either is done, else why not. Never on a review already
 	 * under way (a run resumed by a kabane that triages, mid-review), nor without a base to diff.
 	 */
 	const triage = async (
@@ -526,6 +533,14 @@ export namespace Runner {
 			return "review already under way";
 		const base = ctx.run.base?.sha;
 		if (base === undefined) return "no base to diff against";
+		const sized = ctx.run.reviewSize ?? (await Claims.sizeReview(ctx, base));
+		if (sized?.size === "small") {
+			Claims.planReview(ctx, {
+				plan: Review.together(ctx.run.config.lenses),
+				notes: [],
+			});
+			return undefined;
+		}
 		const started = await Claims.triage(ctx, plan, base);
 		return started.ok
 			? undefined

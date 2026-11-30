@@ -59,12 +59,21 @@ export namespace RunStore {
 	const ClaimRecordSchema = z.record(z.string(), z.unknown());
 
 	// A claim written before a review session could cover several lenses held its one lens as
-	// `lens`: resumed, it reads as a group of that one.
+	// `lens`, and one written before a recheck could cover several held its one lens as a string
+	// `recheck`: resumed, each reads as a group of that one.
 	const groupedLens = (claim: unknown): unknown => {
 		const parsed = ClaimRecordSchema.safeParse(claim);
-		if (!parsed.success || typeof parsed.data.lens !== "string") return claim;
+		if (!parsed.success) return claim;
 		const { lens, ...rest } = parsed.data;
-		return rest.lenses === undefined ? { ...rest, lenses: [lens] } : rest;
+		const lenses =
+			typeof lens === "string" && rest.lenses === undefined
+				? { lenses: [lens] }
+				: {};
+		const recheck =
+			typeof rest.recheck === "string" ? { recheck: [rest.recheck] } : {};
+		return typeof lens === "string" || typeof rest.recheck === "string"
+			? { ...rest, ...lenses, ...recheck }
+			: claim;
 	};
 
 	/**
@@ -108,8 +117,11 @@ export namespace RunStore {
 		 * closed, and a recheck's, so one interrupted after reopening them still has them to resume.
 		 */
 		findings: z.array(z.string()).optional(),
-		/** The lens whose recheck of the fixer's diff this session ran, on the parent. */
-		recheck: z.string().optional(),
+		/**
+		 * The lenses whose recheck of the fixer's diff this session ran, one or several, on the
+		 * parent; absent for any other session.
+		 */
+		recheck: z.array(z.string()).min(1).optional(),
 		/**
 		 * A recheck's or a triage's: the working tree's fingerprint as the first of them started. Neither
 		 * edits, so a different one once it ends fails it.
@@ -246,6 +258,12 @@ export namespace RunStore {
 		 * triage.
 		 */
 		review: Review.PlanSchema.optional(),
+		/**
+		 * The change's size and its reasons (`Review.size`), measured once the gates are green and
+		 * before triage: what review the run allowed itself. Absent before the review, with
+		 * `loop.review.mode all` or one lens, and when the diff could not be read.
+		 */
+		reviewSize: Review.SizedSchema.optional(),
 		/** The last landing of the run's branch, when it was landed. */
 		landing: LandingSchema.optional(),
 		/**

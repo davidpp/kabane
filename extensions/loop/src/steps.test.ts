@@ -341,6 +341,18 @@ describe("RunSteps", () => {
 		expect(RunSteps.current(steps)?.name).toBe("fixer");
 	});
 
+	it("puts the review's size before its plan on the triage step", () => {
+		const run = finished({
+			reviewSize: { size: "large", reasons: ["1205 lines in 57 files"] },
+		});
+		const triage = RunSteps.of(run, NODES, NOW).find(
+			(s) => s.name === "triage",
+		);
+		expect(triage && row(triage)).toBe(
+			"done triage · sized large · 2 review sessions",
+		);
+	});
+
 	it("a lens triage skipped counts as reviewed, never as pending", () => {
 		const skipped = finished({
 			config: {

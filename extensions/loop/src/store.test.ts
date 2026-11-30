@@ -90,6 +90,30 @@ describe("RunStore files", () => {
 		expect(read.ok && read.value.claims.every(RunStore.reviews)).toBe(true);
 	});
 
+	it("reads a recheck claim written before a recheck could hold several lenses as a group of its one", () => {
+		RunStore.create(home, draft());
+		const claim: RunStore.Claim = {
+			taskId: "01PARENT",
+			shortId: "KAB-1",
+			harness: "claude",
+			lane: "functional-recheck",
+			sessionId: "s-1",
+			startedAt: "2026-10-10T12:01:00.000Z",
+			continuations: 0,
+		};
+		writeFileSync(
+			RunStore.paths(home, "KAB-1-abc").run,
+			JSON.stringify({
+				...draft(),
+				claims: [{ ...claim, recheck: "functional" }],
+			}),
+		);
+		const read = RunStore.read(home, "KAB-1-abc");
+		expect(read.ok && read.value.claims).toEqual([
+			{ ...claim, recheck: ["functional"] },
+		]);
+	});
+
 	it("rejects a run id that would leave the loops directory", () => {
 		expect(RunStore.read(home, "../../etc").ok).toBe(false);
 		expect(RunStore.create(home, draft({ id: "../escape" })).ok).toBe(false);

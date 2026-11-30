@@ -4,6 +4,8 @@
 // which it skips, each with a reason. Only configured lens names and tiers are accepted, and
 // each lens keeps its first place. A triage that fails, edits the tree or answers no plan
 // leaves every lens its own group, as a run without triage has; the run never stops on it.
+// Before any of that, the change is sized without a model (`size`): a small one skips triage,
+// a medium one is triaged with frontier withheld, a large one is triaged as before.
 import { z } from "zod";
 import { Brief } from "./brief";
 import type { LoopConfig } from "./config";
@@ -62,9 +64,117 @@ export namespace Review {
 		stat: string;
 		/** Files git does not track yet, which the stat leaves out. */
 		untracked: readonly string[];
+		/** Every path the change touches, a rename's old and new one, and the untracked files. */
+		paths: readonly string[];
 		files: number;
 		lines: number;
 	};
+
+	export const SIZES = ["small", "medium", "large"] as const;
+	export type Size = (typeof SIZES)[number];
+
+	/** The change's size and what decided it, as run.json keeps it. */
+	export const SizedSchema = z.object({
+		size: z.enum(SIZES),
+		reasons: z.array(z.string()).min(1),
+	});
+	export type Sized = z.infer<typeof SizedSchema>;
+
+	/** What the run's record says about how hard its work was. */
+	export type Signals = {
+		/**
+		 * Subtasks claimed again after a session that ended: reopened by a gate or a checklist, or
+		 * retried. A takeover after an interrupted session says nothing about the work.
+		 */
+		reclaimed: readonly string[];
+		/** Whether any session was nudged to continue. */
+		continued: boolean;
+		/** Whether a gate went red during the run. */
+		red: boolean;
+	};
+
+	// From the measurement over 31 reviewed runs (wiki/loop-review-size.md): under 150 lines a
+	// p0/p1 finding turned up in 1 run of 11, from 150 to 399 in 2 of 7, each found without
+	// frontier, and from 400 lines in 9 of 13. Lines lead; many files only keep a change from small.
+	const SMALL_LINES = 150;
+	const LARGE_LINES = 400;
+	const SMALL_FILES = 15;
+
+	const raise = (size: Size): Size => SIZES[SIZES.indexOf(size) + 1] ?? size;
+
+	const count = (n: number, one: string, many = `${one}s`): string =>
+		`${n} ${n === 1 ? one : many}`;
+
+	/**
+	 * The change's size from its changed lines and files, raised one step by a sign the work was
+	 * hard, and `large` whatever its size when it touches a path under one of `risky`'s globs.
+	 */
+	export const size = (
+		diff: Pick<Diff, "lines" | "files" | "paths">,
+		signals: Signals,
+		risky: readonly string[] = [],
+	): Sized => {
+		const reasons = [
+			`${count(diff.lines, "line")} in ${count(diff.files, "file")}`,
+		];
+		const touched = risky.flatMap((pattern) => {
+			const glob = new Bun.Glob(pattern);
+			const hit = diff.paths.find((path) => glob.match(path));
+			return hit ? [`${hit} matches ${pattern} (loop.review.risky)`] : [];
+		});
+		if (touched.length > 0)
+			return { size: "large", reasons: [...reasons, ...touched] };
+		const measured: Size =
+			diff.lines < SMALL_LINES && diff.files <= SMALL_FILES
+				? "small"
+				: diff.lines < LARGE_LINES
+					? "medium"
+					: "large";
+		const hard = [
+			...(signals.reclaimed.length > 0
+				? [`${signals.reclaimed.join(", ")} claimed again`]
+				: []),
+			...(signals.continued ? ["a session was nudged to continue"] : []),
+			...(signals.red ? ["a gate went red"] : []),
+		];
+		if (hard.length === 0 || measured === "large")
+			return { size: measured, reasons };
+		return {
+			size: raise(measured),
+			reasons: [...reasons, `raised from ${measured}: ${hard.join(", ")}`],
+		};
+	};
+
+	/** The trace's and `loop status`'s line for a size. */
+	export const sizeLine = ({ size, reasons }: Sized): string =>
+		`review sized ${size}: ${reasons.join("; ")}`;
+
+	const WITHHELD: Partial<Record<Size, readonly string[]>> = {
+		medium: ["frontier"],
+	};
+	const withheldFrom = (sized: Sized | undefined): readonly string[] =>
+		sized ? (WITHHELD[sized.size] ?? []) : [];
+
+	/** The tiers triage may give a group of a change this size: frontier only to a large one. */
+	export const offered = (
+		tiers: readonly string[],
+		sized: Sized | undefined,
+	): string[] => {
+		const withheld = withheldFrom(sized);
+		return tiers.filter((t) => !withheld.includes(t));
+	};
+
+	/** A small change's plan, with no triage: every lens in one session on the run's model. */
+	export const together = (lenses: readonly string[]): Plan => ({
+		groups: [
+			{
+				lenses: [...lenses],
+				reason:
+					"a small change: every lens reviews in one session on the run's model",
+			},
+		],
+		skipped: [],
+	});
 
 	/** Whether a run with this config triages before its lenses. */
 	export const wanted = (
@@ -95,13 +205,15 @@ export namespace Review {
 			: config.lenses.map((name) => ({ lenses: [name], reason: "" }));
 
 	/**
-	 * The diff from `numstat` (`git diff --numstat`) and the untracked files: how many files and
-	 * changed lines. A binary file's `-` counts no lines; an untracked one counts as one file.
+	 * The diff from `numstat` (`git diff --numstat`), the paths it touches (`git diff --name-only
+	 * --no-renames`) and the untracked files: how many files and changed lines. A binary file's `-`
+	 * counts no lines; an untracked one counts as one file.
 	 */
 	export const diff = (
 		base: string,
 		stat: string,
 		numstat: string,
+		names: readonly string[],
 		untracked: readonly string[],
 	): Diff => {
 		const rows = numstat.split("\n").filter((line) => line.trim() !== "");
@@ -113,6 +225,7 @@ export namespace Review {
 			base,
 			stat,
 			untracked,
+			paths: [...names, ...untracked],
 			files: rows.length + untracked.length,
 			lines,
 		};
@@ -145,8 +258,10 @@ export namespace Review {
 		answer: Answer,
 		lenses: readonly Lens[],
 		tiers: readonly string[],
+		sized: Sized | undefined,
 	): Decided => {
 		const notes: string[] = [];
+		const withheld = withheldFrom(sized);
 		const known = new Map(lenses.map((l) => [l.name, l]));
 		const placed = new Set<string>();
 		const take = (name: string): boolean => {
@@ -168,7 +283,9 @@ export namespace Review {
 				asked !== undefined && !tiers.includes(asked) ? undefined : asked;
 			if (asked !== undefined && tier === undefined)
 				notes.push(
-					`triage asked for tier ${g.tier}, which is not a tier (${tiers.join(", ")}): ${names.join("+")} runs on the run's model`,
+					sized && withheld.includes(asked)
+						? `triage asked for tier ${asked}, which is withheld from a ${sized.size} change: ${names.join("+")} runs on the run's model`
+						: `triage asked for tier ${g.tier}, which is not a tier (${tiers.join(", ")}): ${names.join("+")} runs on the run's model`,
 				);
 			return [
 				{
@@ -199,12 +316,13 @@ export namespace Review {
 
 	/**
 	 * The plan a triage session's end gives: its normalized answer when it finished with
-	 * one, every lens on its own otherwise, saying why.
+	 * one, every lens on its own otherwise, saying why. `sized` names the tiers withheld from it.
 	 */
 	export const decide = (
 		ended: { outcome: string; detail?: string; summary?: string },
 		lenses: readonly Lens[],
 		tiers: readonly string[],
+		sized?: Sized,
 	): Decided => {
 		const names = lenses.map((l) => l.name);
 		if (ended.outcome !== "done")
@@ -217,7 +335,7 @@ export namespace Review {
 			};
 		const answer = answerIn(ended.summary ?? "");
 		return answer
-			? bound(answer, lenses, tiers)
+			? bound(answer, lenses, tiers, sized)
 			: {
 					plan: fallback(names, "triage answered no review plan"),
 					notes: [],

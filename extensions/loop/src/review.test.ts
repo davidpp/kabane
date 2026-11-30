@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import "@kabane/core/testing";
 import {
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
@@ -221,15 +222,97 @@ describe("Review.diff", () => {
 				"abc",
 				" a | 3 ++-",
 				"2\t1\ta.ts\n-\t-\tlogo.png\n10\t0\tb.md\n",
+				["a.ts", "logo.png", "b.md"],
 				["new.ts"],
 			),
 		).toEqual({
 			base: "abc",
 			stat: " a | 3 ++-",
 			untracked: ["new.ts"],
+			paths: ["a.ts", "logo.png", "b.md", "new.ts"],
 			files: 4,
 			lines: 13,
 		});
+	});
+});
+
+describe("Review.size", () => {
+	const CALM: Review.Signals = { reclaimed: [], continued: false, red: false };
+	const sized = (lines: number, files: number, paths: string[] = []) =>
+		Review.size({ lines, files, paths }, CALM).size;
+
+	it("sizes by changed lines: small under 150, medium under 400, large from 400", () => {
+		expect([sized(0, 1), sized(149, 1), sized(150, 1)]).toEqual([
+			"small",
+			"small",
+			"medium",
+		]);
+		expect([sized(399, 1), sized(400, 1), sized(5000, 1)]).toEqual([
+			"medium",
+			"large",
+			"large",
+		]);
+	});
+
+	it("keeps a change over 15 files from small, and no file count alone makes one large", () => {
+		expect([sized(10, 15), sized(10, 16), sized(10, 500)]).toEqual([
+			"small",
+			"medium",
+			"medium",
+		]);
+	});
+
+	it("says what decided it", () => {
+		expect(
+			Review.sizeLine(Review.size({ lines: 36, files: 1, paths: [] }, CALM)),
+		).toBe("review sized small: 36 lines in 1 file");
+	});
+
+	it("raises the size one step on a sign the work was hard, and never past large", () => {
+		const diff = { lines: 36, files: 1, paths: [] };
+		expect(
+			Review.size(diff, { reclaimed: ["K-2"], continued: true, red: true }),
+		).toEqual({
+			size: "medium",
+			reasons: [
+				"36 lines in 1 file",
+				"raised from small: K-2 claimed again, a session was nudged to continue, a gate went red",
+			],
+		});
+		expect(
+			Review.size({ ...diff, lines: 200 }, { ...CALM, red: true }).size,
+		).toBe("large");
+		expect(
+			Review.size({ ...diff, lines: 900 }, { ...CALM, red: true }),
+		).toEqual({
+			size: "large",
+			reasons: ["900 lines in 1 file"],
+		});
+	});
+
+	it("sizes a change touching a risky glob large, whatever its lines", () => {
+		const diff = {
+			lines: 3,
+			files: 2,
+			paths: ["README.md", "packages/core/sync/resolve.ts"],
+		};
+		expect(Review.size(diff, CALM, ["packages/core/sync/**"])).toEqual({
+			size: "large",
+			reasons: [
+				"3 lines in 2 files",
+				"packages/core/sync/resolve.ts matches packages/core/sync/** (loop.review.risky)",
+			],
+		});
+		expect(Review.size(diff, CALM, ["migrations/**"]).size).toBe("small");
+	});
+});
+
+describe("Review.offered", () => {
+	const size = (s: Review.Size): Review.Sized => ({ size: s, reasons: ["x"] });
+	it("withholds frontier from a medium change only", () => {
+		expect(Review.offered(TIERS, size("medium"))).toEqual(["balanced", "fast"]);
+		expect(Review.offered(TIERS, size("large"))).toEqual(TIERS);
+		expect(Review.offered(TIERS, undefined)).toEqual(TIERS);
 	});
 });
 
@@ -365,6 +448,9 @@ const trace = (type: string): string[] => {
 		: [];
 };
 
+// A one-line change sizes small and skips triage; a risky path keeps these runs triaging.
+const RISKY: LoopConfig.Input = { review: { risky: ["code.txt"] } };
+
 describe("Runner review triage", () => {
 	it("keeps the answered group for a large diff after triaging once at loop.review.tier", async () => {
 		for (let i = 0; i < 25; i++) {
@@ -391,7 +477,12 @@ describe("Runner review triage", () => {
 			],
 			skipped: [],
 		});
+		expect(run.reviewSize).toEqual({
+			size: "large",
+			reasons: ["1002 lines in 26 files"],
+		});
 		expect(trace("review")).toEqual([
+			"review sized large: 1002 lines in 26 files",
 			"functional+quality at tier balanced: one code path",
 		]);
 		const claims = trace("claim");
@@ -400,6 +491,7 @@ describe("Runner review triage", () => {
 		);
 		expect(claims[0]).toContain("26 files and 1002 lines changed");
 		expect(claims[1]).toContain("gemini at tier balanced reviews");
+		expect(prompts()[1]).not.toContain("stands down");
 		// The brief: the diff stat from the base, and each lens with its frontmatter.
 		const [triage] = prompts();
 		expect(triage).toStartWith(Review.OPENING);
@@ -413,9 +505,114 @@ describe("Runner review triage", () => {
 		expect(types.indexOf("gate_passed")).toBeLessThan(types.indexOf("claim"));
 	});
 
-	it("counts a skipped lens as reviewed: it gets no session", async () => {
+	it("reviews a small change with no triage: every lens in one session on the run's model", async () => {
+		const run = await start({});
+		expect([run.status, run.exit?.reason]).toEqual(["completed", "plan-done"]);
+		expect(run.claims.map((c) => [c.lane, c.tier])).toEqual([
+			["functional+quality-lens", undefined],
+		]);
+		expect(run.reviewSize).toEqual({
+			size: "small",
+			reasons: ["2 lines in 1 file"],
+		});
+		expect(trace("review")).toEqual([
+			"review sized small: 2 lines in 1 file",
+			"functional+quality: a small change: every lens reviews in one session on the run's model",
+		]);
+		expect(prompts().some((p) => p.startsWith(Review.OPENING))).toBe(false);
+		// With no triage, the session itself may stand a lens down, by its frontmatter.
+		const [review] = prompts();
+		expect(review).toContain(
+			"A lens whose line names nothing the diff touches stands down",
+		);
+		expect(review).toContain(
+			"# Lens `functional`\n\nIt always reviews: never stand it down.",
+		);
+		expect(review).toContain(
+			"# Lens `quality`\n\nIt reviews: a change to code, meaning source",
+		);
+	});
+
+	it("triages a medium change without offering it frontier", async () => {
+		writeFileSync(join(home, "code.txt"), "after\n".repeat(200));
 		const run = await start(
 			{},
+			{},
+			{
+				groups: [
+					{
+						lenses: ["functional", "quality"],
+						tier: "frontier",
+						reason: "risky",
+					},
+				],
+			},
+		);
+		expect(run.reviewSize?.size).toBe("medium");
+		const [triage] = prompts();
+		expect(triage).toContain("Give each group a tier (balanced, fast)");
+		// The tier it was not offered is dropped, as any unknown tier is.
+		expect(run.review?.groups).toEqual([
+			{ lenses: ["functional", "quality"], reason: "risky" },
+		]);
+		expect(trace("warning")).toContain(
+			"triage asked for tier frontier, which is withheld from a medium change: functional+quality runs on the run's model",
+		);
+	});
+
+	// git quotes and escapes a non-ASCII path in its line output; a quoted one would match no glob.
+	it("sizes a change to a risky non-ASCII path large, tracked or new to git", async () => {
+		mkdirSync(join(home, "migrations"));
+		writeFileSync(join(home, "migrations", "é.sql"), "select 1;\n");
+		GitFixture.run(home, ["add", "-f", "migrations/é.sql"]);
+		const run = await start({ review: { risky: ["migrations/**"] } });
+		expect(run.reviewSize?.reasons).toEqual([
+			"3 lines in 2 files",
+			"migrations/é.sql matches migrations/** (loop.review.risky)",
+		]);
+	});
+
+	it("sizes an untracked risky non-ASCII path large", async () => {
+		mkdirSync(join(home, "migrations"));
+		writeFileSync(join(home, "migrations", "ü.sql"), "select 1;\n");
+		writeFileSync(
+			join(home, ".gitignore"),
+			"*\n!code.txt\n!.gitignore\n!migrations/\n!migrations/*\n",
+		);
+		const run = await start({ review: { risky: ["migrations/**"] } });
+		expect(run.reviewSize?.size).toBe("large");
+		expect(run.reviewSize?.reasons.at(-1)).toBe(
+			"migrations/ü.sql matches migrations/** (loop.review.risky)",
+		);
+	});
+
+	const redPass = (exit: number | null) => ({
+		at: "2026-11-14T00:00:00.000Z",
+		taskId: "K-2",
+		results: [
+			{ name: "ok", command: "false", ok: false, exit, ms: 1, tail: "" },
+		],
+		ok: false,
+		tree: "red",
+	});
+
+	it("triages a small change whose gates went red during the run, sized medium", async () => {
+		const run = await start({}, { gateRuns: [redPass(1)] });
+		expect(run.reviewSize).toEqual({
+			size: "medium",
+			reasons: ["2 lines in 1 file", "raised from small: a gate went red"],
+		});
+		expect(run.claims[0]?.lane).toBe("triage");
+	});
+
+	it("does not count a gate a stop killed as red: it says nothing about the work", async () => {
+		const run = await start({}, { gateRuns: [redPass(null)] });
+		expect(run.reviewSize?.size).toBe("small");
+	});
+
+	it("counts a skipped lens as reviewed: it gets no session", async () => {
+		const run = await start(
+			RISKY,
 			{},
 			{
 				groups: [{ lenses: ["functional"], reason: "code" }],
@@ -428,6 +625,7 @@ describe("Runner review triage", () => {
 			"functional-lens",
 		]);
 		expect(trace("review")).toEqual([
+			"review sized large: 2 lines in 1 file; code.txt matches code.txt (loop.review.risky)",
 			"functional: code",
 			"skipped quality: nothing to read",
 		]);
@@ -500,25 +698,22 @@ describe("Runner review triage", () => {
 	});
 
 	it("runs an interrupted triage again, in a new session", async () => {
-		const run = await start(
-			{},
-			{
-				status: "failed",
-				exit: { reason: "runner-died" },
-				claims: [
-					{
-						taskId: "parent",
-						shortId: "K-1",
-						harness: "gemini",
-						lane: "triage",
-						sessionId: "s-triage",
-						startedAt: "2026-11-14T00:00:00.000Z",
-						continuations: 0,
-						triage: true,
-					},
-				],
-			},
-		);
+		const run = await start(RISKY, {
+			status: "failed",
+			exit: { reason: "runner-died" },
+			claims: [
+				{
+					taskId: "parent",
+					shortId: "K-1",
+					harness: "gemini",
+					lane: "triage",
+					sessionId: "s-triage",
+					startedAt: "2026-11-14T00:00:00.000Z",
+					continuations: 0,
+					triage: true,
+				},
+			],
+		});
 		expect(run.claims.map((c) => [c.lane, c.outcome])).toEqual([
 			["triage", "interrupted"],
 			["triage#2", "done"],
@@ -556,7 +751,7 @@ describe("Runner review triage", () => {
 	});
 
 	it("falls back when the triage answers no plan, and the run goes on", async () => {
-		const run = await start({}, {}, "not a plan");
+		const run = await start(RISKY, {}, "not a plan");
 		expect([run.status, run.exit?.reason]).toEqual(["completed", "plan-done"]);
 		expect(run.claims.map((c) => c.lane)).toEqual([
 			"triage",
@@ -568,7 +763,7 @@ describe("Runner review triage", () => {
 
 	it("falls back when the triage edits the tree, naming the triage, and leaves its edits in place", async () => {
 		writeFileSync(join(home, "triage.edits"), "");
-		const run = await start({});
+		const run = await start(RISKY);
 		expect([run.status, run.exit?.reason]).toEqual(["completed", "plan-done"]);
 		expect(run.claims.map((c) => [c.lane, c.outcome])).toEqual([
 			["triage", "error"],

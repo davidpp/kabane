@@ -395,8 +395,38 @@ set a run up with `kabane loop advise` or the board's `a` form, and start it wit
 
 ## How much review a run gets
 
-With two lenses or more in `loop.lenses`, a run triages before they review. Once the
-work is done and the gates are green, one short session reads what the run changed
+With two lenses or more in `loop.lenses`, a run sizes its change before they review, with
+no model. Once the work is done and the gates are green, it counts the lines and files the
+change touches from the commit its worktree was made from:
+
+| Size | When | Review |
+| --- | --- | --- |
+| `small` | fewer than 150 lines, in 15 files or fewer | No triage: every lens reviews in one session on the run's model, and a lens whose `applies` names nothing the diff touches stands down there unless it is `always`. The recheck after the fixer is one session too. |
+| `medium` | fewer than 400 lines | Triage, which is not offered the `frontier` tier. |
+| `large` | 400 lines or more | Triage, with every tier. |
+
+Any of these raises the size one step: a subtask claimed again after one of its sessions
+ended, a session nudged to continue, or a gate that failed during the run. A claim that took
+over from an interrupted session does not count, and neither does a gate a stop killed:
+neither says anything about how hard the work was. A change that touches a path under one of the
+globs in `loop.review.risky` is `large` whatever its size. Only the project knows which paths
+are its sync or migration code, so no path is risky until you name one:
+
+```bash
+kabane config set loop.review.risky 'packages/core/sync/**,migrations/**'
+```
+
+The size and what decided it are the first `review` line on the trace and a line of `kabane
+loop status <runId>`; the board's triage step shows the size alone:
+
+```text
+review sized small: 36 lines in 1 file
+```
+
+When git cannot read the diff, no size is recorded and no triage starts: every lens reviews
+in a session of its own, as below.
+
+For a medium or large change, one short session reads what the run changed
 (`git diff --stat` from the commit its worktree was made from, plus files new to git),
 the parent's brief and each lens's `applies` and `always`. It changes nothing and answers
 with a review plan: which lenses review together in one session, at which tier, and which
@@ -437,7 +467,8 @@ kabane config set loop.tiers.claude.triage haiku
 
 An unmapped tier runs on the run's model, with a trace warning. `kabane loop status
 <runId>` lists the `triage` session with the model it ran on. `loop.review.mode all`
-turns triage off: every lens reviews in a session of its own, as a run with one lens does.
+turns sizing and triage off: every lens reviews in a session of its own, as a run with one
+lens does.
 
 ## Advice over MCP
 

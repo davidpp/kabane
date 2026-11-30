@@ -20,6 +20,7 @@ import { Lenses } from "./lenses";
 import { loopMcp } from "./mcp";
 import { Parent } from "./parent";
 import { err, ok, Kabane } from "./result";
+import { Review } from "./review";
 import { RunStore } from "./store";
 
 const USAGE = `kabane loop start <issue> [--dir <path>] [--implementer claude|codex|gemini] [--model <tier|model>] [--concurrency <n>] [--continuations <n>] [--spend <amount>] [--gate <name>=<command>]... [--worktree|--no-worktree] [--isolation worktree|shared] [--lens <name>]... [--verifier claude|codex|gemini] [--recheck|--no-recheck] [--land none|pr|merge]
@@ -240,6 +241,9 @@ const statusOf = async (
 			line(run.value),
 			...restart(run.value),
 			...worktree(run.value),
+			...(run.value.reviewSize
+				? [`  ${Review.sizeLine(run.value.reviewSize)}`]
+				: []),
 			...run.value.claims.map(claimLine),
 			...landing(run.value),
 			...gone.value.map(withdrawn),
