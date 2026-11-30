@@ -921,11 +921,21 @@ export namespace Claims {
 		plan: LoopPlan.Plan,
 		tier?: string,
 	): Promise<Result<void>> => {
+		// A small change has no triage (`Review.size`), so each lens carries its frontmatter and may
+		// stand down in the session itself.
+		const small = ctx.run.reviewSize?.size === "small";
 		const lenses: Brief.LensPrompt[] = [];
 		for (const name of names) {
 			const prompt = Lenses.prompt(RunStore.projectRoot(ctx.run), name);
 			if (!prompt.ok) return prompt;
-			lenses.push({ name, prompt: prompt.value.text });
+			const { text, applies, always } = prompt.value;
+			lenses.push({
+				name,
+				prompt: text,
+				...(small
+					? { scope: { always, ...(applies ? { applies } : {}) } }
+					: {}),
+			});
 		}
 		const group = names.join("+");
 		const earlier = ctx.run.claims.filter((c) => sameGroup(c, names));

@@ -491,6 +491,7 @@ describe("Runner review triage", () => {
 		);
 		expect(claims[0]).toContain("26 files and 1002 lines changed");
 		expect(claims[1]).toContain("gemini at tier balanced reviews");
+		expect(prompts()[1]).not.toContain("stands down");
 		// The brief: the diff stat from the base, and each lens with its frontmatter.
 		const [triage] = prompts();
 		expect(triage).toStartWith(Review.OPENING);
@@ -519,6 +520,17 @@ describe("Runner review triage", () => {
 			"functional+quality: a small change: every lens reviews in one session on the run's model",
 		]);
 		expect(prompts().some((p) => p.startsWith(Review.OPENING))).toBe(false);
+		// With no triage, the session itself may stand a lens down, by its frontmatter.
+		const [review] = prompts();
+		expect(review).toContain(
+			"A lens whose line names nothing the diff touches stands down",
+		);
+		expect(review).toContain(
+			"# Lens `functional`\n\nIt always reviews: never stand it down.",
+		);
+		expect(review).toContain(
+			"# Lens `quality`\n\nIt reviews: a change to code, meaning source",
+		);
 	});
 
 	it("triages a medium change without offering it frontier", async () => {

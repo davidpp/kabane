@@ -312,8 +312,15 @@ export namespace Brief {
 			assembled,
 		].join("\n\n---\n\n");
 
-	/** One lens a review session looks through: its name, which tags its findings, and its prompt. */
-	export type LensPrompt = { name: string; prompt: string };
+	/**
+	 * One lens a review session looks through: its name, which tags its findings, and its prompt.
+	 * `scope`, its frontmatter, when no triage chose it for this change and it may stand down.
+	 */
+	export type LensPrompt = {
+		name: string;
+		prompt: string;
+		scope?: { applies?: string; always: boolean };
+	};
 
 	type Lens = {
 		tree: Tree;
@@ -384,16 +391,32 @@ export namespace Brief {
 			working(tree, undefined, false, true),
 			`${SERVER} File each finding with kabane_add: kind "issue", state "next", parentTaskId "${label(parent)}", ${tagged}, a title that names the problem, and a description with the evidence and what fixed looks like. The fixer takes every finding, most severe first, and a human reads the severities, so grade by the lens's definitions as written: a finding that meets the p1 definition is p1 even when the fix is small, and one that does not stays p2 or p3. Before filing, check kabane_list for findings already under ${label(parent)} and do not file one twice.`,
 			`When the fix is a trade-off the human must choose, file the finding all the same, then ${asking("it")}. ${PARKED} The fixer leaves a waiting finding to the human.`,
+			...(lenses.some((l) => l.scope)
+				? [
+						"No triage chose these lenses for this change: it is small, so every lens of the run is here. Each lens says what it reviews. A lens whose line names nothing the diff touches stands down: give it one line, `<lens>: skipped, <what the diff does not touch>`, and file nothing under it. A lens that always reviews never stands down.",
+					]
+				: []),
 			"When everything is filed, end your turn with one line: how many findings you filed at each severity.",
 		].join("\n\n");
 	};
+
+	const scoped = ({ scope }: LensPrompt): string[] =>
+		scope === undefined
+			? []
+			: [
+					scope.always
+						? "It always reviews: never stand it down."
+						: `It reviews: ${scope.applies ?? "it says nothing about when it applies, so judge from its name"}.`,
+				];
 
 	// A lone lens's prompt stands as written; a group's each go under a heading with its name, the
 	// name its findings are tagged with.
 	const prompts = (lenses: readonly LensPrompt[]): string[] =>
 		lenses.length === 1
 			? lenses.map((l) => l.prompt.trim())
-			: lenses.map((l) => `# Lens \`${l.name}\`\n\n${l.prompt.trim()}`);
+			: lenses.map((l) =>
+					[`# Lens \`${l.name}\``, ...scoped(l), l.prompt.trim()].join("\n\n"),
+				);
 
 	/**
 	 * A review's prompt: how to file, the review it takes over, the lens or each lens of its group,
