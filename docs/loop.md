@@ -405,8 +405,10 @@ change touches from the commit its worktree was made from:
 | `medium` | fewer than 400 lines | Triage, which is not offered the `frontier` tier. |
 | `large` | 400 lines or more | Triage, with every tier. |
 
-A subtask claimed more than once, a session nudged to continue, or a gate that went red
-during the run raises the size one step. A change that touches a path under one of the
+Any of these raises the size one step: a subtask claimed again after one of its sessions
+ended, a session nudged to continue, or a gate that failed during the run. A claim that took
+over from an interrupted session does not count, and neither does a gate a stop killed:
+neither says anything about how hard the work was. A change that touches a path under one of the
 globs in `loop.review.risky` is `large` whatever its size. Only the project knows which paths
 are its sync or migration code, so no path is risky until you name one:
 

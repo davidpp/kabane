@@ -82,7 +82,10 @@ export namespace Review {
 
 	/** What the run's record says about how hard its work was. */
 	export type Signals = {
-		/** Subtasks claimed more than once: reopened by a gate or a checklist, or retried. */
+		/**
+		 * Subtasks claimed again after a session that ended: reopened by a gate or a checklist, or
+		 * retried. A takeover after an interrupted session says nothing about the work.
+		 */
 		reclaimed: readonly string[];
 		/** Whether any session was nudged to continue. */
 		continued: boolean;

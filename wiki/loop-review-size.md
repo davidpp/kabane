@@ -74,8 +74,9 @@ By lines alone:
   read from `events.jsonl`; p0/p1 is the priority tag on the call. Their state today comes from
   `kabane show <id> --json`.
 - **Before review.** `reopened`, `continuation` and `gate_failed` events before the first review
-  session. The code reads the run record instead (a subtask claimed more than once, a
-  continuation used, a red gate pass), so a run's raise can differ from this column.
+  session. The code reads the run record instead: a subtask claimed again after a session of
+  its that did not end `interrupted`, a continuation used, a gate that failed with an exit code.
+  So a run's raise can differ from this column.
 - **Sized now** is what `Review.size` gives these runs today, the signals included, without
   `loop.review.risky`.
 
