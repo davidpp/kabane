@@ -112,6 +112,32 @@ export namespace Claims {
 			]),
 		);
 
+	// Findings are progress too: filing, closing, parking or asking about one. Hash the
+	// questions read through the host so the run record never copies their text.
+	const progressMark = async (
+		ctx: Ctx,
+		plan: LoopPlan.Plan,
+	): Promise<string> => {
+		const findings = plan.nodes.filter((n) => n.finding);
+		const progress = await Promise.all(
+			findings.map(async ({ task }) => {
+				const questions = await ctx.deps.host.record.call("kabane_questions", {
+					id: task.id,
+					status: "all",
+				});
+				return [
+					task.id,
+					task.state,
+					task.assignee,
+					questions.ok
+						? Bun.hash(JSON.stringify(questions.value)).toString(36)
+						: "",
+				];
+			}),
+		);
+		return JSON.stringify([await mark(ctx, plan), progress.sort()]);
+	};
+
 	// A subtask's pass is recorded before its claim ends (`settle`), so an open claim on a done
 	// subtask is one whose runner died between the session closing it and that record: record the
 	// pass it already ran, or run the one it never finished.
@@ -405,7 +431,8 @@ export namespace Claims {
 		ctx: Ctx,
 		previous: RunStore.Claim | undefined,
 	): Promise<Brief.Interrupted | undefined> => {
-		if (previous?.outcome !== "interrupted") return undefined;
+		if (previous?.outcome !== "interrupted" || previous.noProgress)
+			return undefined;
 		const [logged, commits, status] = await Promise.all([
 			loggedSince(ctx, previous),
 			git(ctx, ["log", "--oneline", `--since=${previous.startedAt}`], previous),
@@ -443,6 +470,7 @@ export namespace Claims {
 		route?: Pick<Route.Route, "tier" | "agent">;
 		/** What the attempt whose session it resumes ran as, which it keeps (`continuing`). */
 		kept?: Dispatch.Kept;
+		failureRetry?: boolean;
 	};
 
 	// A recheck or a triage reports and never edits; nothing enforces that in the harness, whose
@@ -514,7 +542,15 @@ export namespace Claims {
 	};
 
 	// Record the claim, dispatch its session and hold it live until it has settled.
-	const launch = (ctx: Ctx, plan: LoopPlan.Plan, started: Started): void => {
+	const launch = async (
+		ctx: Ctx,
+		plan: LoopPlan.Plan,
+		started: Started,
+	): Promise<void> => {
+		const current = await LoopPlan.load(ctx.deps.host.record, plan.parent.id);
+		const progress = current.ok
+			? await progressMark(ctx, current.value)
+			: undefined;
 		const {
 			task,
 			harness,
@@ -541,6 +577,9 @@ export namespace Claims {
 					sessionId,
 					startedAt: ctx.now().toISOString(),
 					continuations: 0,
+					progress,
+					failureRetry: started.failureRetry,
+					tier: route?.tier,
 					...(worktree ? { worktree: worktree.dir } : {}),
 					...(work.kind === "lens"
 						? { lenses: work.lenses.map((l) => l.name) }
@@ -664,7 +703,8 @@ export namespace Claims {
 		previous: RunStore.Claim | undefined,
 		retried: boolean,
 	): (RunStore.Claim & { harness: Harnesses.Id }) | undefined => {
-		if (!previous || !Harnesses.isId(previous.harness)) return undefined;
+		if (!previous || previous.noProgress || !Harnesses.isId(previous.harness))
+			return undefined;
 		const resumes =
 			previous.outcome === "interrupted"
 				? previous.acpSessionId !== undefined
@@ -692,6 +732,21 @@ export namespace Claims {
 		notes: string[];
 	};
 
+	const retryHarness = (
+		ctx: Ctx,
+		previous: RunStore.Claim | undefined,
+		normal: Harnesses.Id,
+	): Harnesses.Id => {
+		if (!previous?.noProgress || previous.failureRetry) return normal;
+		return (
+			ctx.run.config.failover ??
+			(Harnesses.isId(previous.harness) ? previous.harness : normal)
+		);
+	};
+
+	const retrying = (previous: RunStore.Claim | undefined): boolean =>
+		previous?.noProgress === true && !previous.failureRetry;
+
 	/**
 	 * Where a subtask's claim runs, and as what. The run's harness unless a `tier:<harness>/<name>`
 	 * tag pins another, whatever the subtask's assignee says: agents assign issues they file to
@@ -706,6 +761,19 @@ export namespace Claims {
 		retried: boolean,
 	): Routing => {
 		const route = Route.of(task.tags, ctx.run.config);
+		if (retrying(previous)) {
+			const harness = retryHarness(ctx, previous, route.harness);
+			const tier = previous?.tier ?? route.tier;
+			const agent = harness === route.harness ? route.agent : undefined;
+			return {
+				harness,
+				as: routed(harness, agent, tier),
+				given: {
+					route: { ...(tier ? { tier } : {}), ...(agent ? { agent } : {}) },
+				},
+				notes: route.notes,
+			};
+		}
 		const tags = routed(route.harness, route.agent, route.tier);
 		const resumed = continuing(ctx, previous, retried);
 		if (!resumed)
@@ -771,10 +839,10 @@ export namespace Claims {
 		if (sessionId === undefined) return ok(true);
 		const interrupted = await interruption(ctx, previous);
 		const retryIn =
-			retry && previous
+			retry && previous && !previous.noProgress
 				? Retry.session(previous, harness, ctx.run.usage)
 				: undefined;
-		launch(ctx, plan, {
+		await launch(ctx, plan, {
 			task,
 			harness,
 			lane,
@@ -787,6 +855,7 @@ export namespace Claims {
 			},
 			summary: `${routes.as} claims ${label(task)}: ${task.title}${worktree ? ` in ${worktree.dir}, on ${worktree.branch}` : ""}`,
 			...routes.given,
+			failureRetry: retrying(previous),
 			...(worktree ? { worktree } : {}),
 			...(interrupted ? { interrupted } : {}),
 			...(retryIn?.resume ? { resumes: retryIn } : {}),
@@ -858,9 +927,14 @@ export namespace Claims {
 			if (!prompt.ok) return prompt;
 			lenses.push({ name, prompt: prompt.value.text });
 		}
-		const harness = ctx.run.config.verifier ?? ctx.run.config.implementer;
 		const group = names.join("+");
 		const earlier = ctx.run.claims.filter((c) => sameGroup(c, names));
+		tier ??= earlier.at(-1)?.tier;
+		const harness = retryHarness(
+			ctx,
+			earlier.at(-1),
+			ctx.run.config.verifier ?? ctx.run.config.implementer,
+		);
 		const attempts = earlier.length;
 		const lane = `${group}-lens${attempts > 0 ? `#${attempts + 1}` : ""}`;
 		const sessionId = await open(ctx, plan.parent, harness, lane, false);
@@ -872,7 +946,8 @@ export namespace Claims {
 			);
 		const interrupted = await interruption(ctx, earlier.at(-1));
 		const passed = await greenPass(ctx);
-		launch(ctx, plan, {
+		await launch(ctx, plan, {
+			failureRetry: retrying(earlier.at(-1)),
 			...(interrupted ? { interrupted } : {}),
 			task: plan.parent,
 			harness,
@@ -899,8 +974,12 @@ export namespace Claims {
 		findings: readonly Task[],
 		plan: LoopPlan.Plan,
 	): Promise<Result<void>> => {
-		const harness = ctx.run.config.implementer;
 		const earlier = ctx.run.claims.filter((c) => c.fixer === true);
+		const harness = retryHarness(
+			ctx,
+			earlier.at(-1),
+			ctx.run.config.implementer,
+		);
 		const attempts = earlier.length;
 		const lane = `${Fixer.LANE}${attempts > 0 ? `#${attempts + 1}` : ""}`;
 		const sessionId = await open(ctx, plan.parent, harness, lane, false);
@@ -909,7 +988,8 @@ export namespace Claims {
 		const interrupted = await interruption(ctx, earlier.at(-1));
 		// Empty outside a git repository: the run then has no base to recheck the fixes against.
 		const head = await git(ctx, ["rev-parse", "HEAD"]);
-		launch(ctx, plan, {
+		await launch(ctx, plan, {
+			failureRetry: retrying(earlier.at(-1)),
 			...(interrupted ? { interrupted } : {}),
 			...(head ? { head } : {}),
 			task: plan.parent,
@@ -941,8 +1021,12 @@ export namespace Claims {
 	): Promise<Result<void>> => {
 		const prompt = Lenses.prompt(RunStore.projectRoot(ctx.run), name);
 		if (!prompt.ok) return prompt;
-		const harness = ctx.run.config.verifier ?? ctx.run.config.implementer;
 		const earlier = ctx.run.claims.filter((c) => c.recheck === name);
+		const harness = retryHarness(
+			ctx,
+			earlier.at(-1),
+			ctx.run.config.verifier ?? ctx.run.config.implementer,
+		);
 		const attempts = earlier.length;
 		const lane = `${name}-recheck${attempts > 0 ? `#${attempts + 1}` : ""}`;
 		const sessionId = await open(ctx, plan.parent, harness, lane, false);
@@ -953,7 +1037,8 @@ export namespace Claims {
 		const tree =
 			earlier[0]?.tree ?? (await ctx.tree(RunStore.sessionDir(ctx.run)));
 		const passed = await greenPass(ctx);
-		launch(ctx, plan, {
+		await launch(ctx, plan, {
+			failureRetry: retrying(earlier.at(-1)),
 			...(interrupted ? { interrupted } : {}),
 			tree,
 			task: plan.parent,
@@ -1066,6 +1151,59 @@ export namespace Claims {
 			? `ended with ${label} open again: ${reopened}`
 			: `${outcome.outcome}${outcome.detail ? `: ${outcome.detail}` : ""}`;
 
+	const failedWithoutProgress = async (
+		ctx: Ctx,
+		claim: RunStore.Claim | undefined,
+		outcome: Dispatch.Outcome,
+	): Promise<boolean> => {
+		if (claim?.progress === undefined) return false;
+		if (
+			outcome.outcome !== "error" &&
+			!(claim.fixer && outcome.outcome === "incomplete")
+		)
+			return false;
+		const plan = await LoopPlan.load(ctx.deps.host.record, ctx.run.parentId);
+		if (!plan.ok) return false;
+		if (!onParent(claim)) {
+			const task = plan.value.nodes.find(
+				(node) => node.task.id === claim.taskId,
+			)?.task;
+			if (!task || !LoopPlan.canClaim(task, ctx.now())) return false;
+		}
+		return claim.progress === (await progressMark(ctx, plan.value));
+	};
+
+	const handleNoProgress = async (
+		ctx: Ctx,
+		claim: RunStore.Claim,
+		outcome: Dispatch.Outcome,
+	): Promise<void> => {
+		if (!claim.failureRetry) {
+			const next = ctx.run.config.failover ?? claim.harness;
+			RunState.event(ctx, {
+				type: "warning",
+				lane: claim.lane,
+				summary: `No progress on ${claim.harness}; retrying once on ${next}: ${outcome.detail ?? outcome.outcome}`,
+			});
+		} else if (outcome.outcome === "error" && !ctx.stopping.signal.aborted) {
+			const detail = outcome.detail?.split("\n")[0] ?? "session ended in error";
+			RunState.save(ctx, {
+				...ctx.run,
+				steering: { ...ctx.run.steering, paused: true },
+				exit: { reason: RunStore.SESSION_FAILURE_PAUSE, detail },
+			});
+			RunState.event(ctx, {
+				type: "paused",
+				lane: claim.lane,
+				summary: detail,
+			});
+			await ctx.deps.host.record.comment({
+				id: ctx.run.parentId,
+				body: `Loop paused after two no-progress sessions: ${detail}`,
+			});
+		}
+	};
+
 	/** Close the books on one ended session; true when the run has stalled. */
 	export const settle = async (
 		ctx: Ctx,
@@ -1073,10 +1211,7 @@ export namespace Claims {
 	): Promise<boolean> => {
 		ctx.live.delete(sessionId);
 		const claim = ctx.run.claims.find((c) => c.sessionId === sessionId);
-		const review =
-			claim?.lenses !== undefined ||
-			claim?.recheck !== undefined ||
-			claim?.triage === true;
+		const review = claim !== undefined && onParent(claim) && !claim.fixer;
 		await closeSession(ctx, sessionId, outcome);
 		if (claim && !onParent(claim)) await release(ctx, taskId, claim.harness);
 		// Recorded while the claim is still open: a runner that dies before the record leaves an
@@ -1089,10 +1224,12 @@ export namespace Claims {
 					...(claim ? { lane: claim.lane } : {}),
 				})
 			: undefined;
+		const noProgress = await failedWithoutProgress(ctx, claim, outcome);
 		RunState.patchClaim(ctx, sessionId, {
 			endedAt: ctx.now().toISOString(),
 			outcome: outcome.outcome,
-			...(outcome.detail ? { detail: outcome.detail } : {}),
+			noProgress,
+			detail: outcome.detail,
 		});
 		const ended = ctx.run.claims.find((c) => c.sessionId === sessionId);
 		// A session whose pass reopened its subtask did not leave it done, whatever its turn said:
@@ -1103,6 +1240,10 @@ export namespace Claims {
 			session: sessionId,
 			summary: endedAs(outcome, reopened, ended?.shortId ?? taskId),
 		});
+		if (noProgress && claim) {
+			await handleNoProgress(ctx, claim, outcome);
+			return false;
+		}
 		if (decided) planReview(ctx, decided, ended?.lane);
 		// A triage, a lens, and its recheck, runs once per run and files findings rather than closing work:
 		// its end is not a step the stall detector should count.
@@ -1254,9 +1395,13 @@ export namespace Claims {
 		// on no change information at all.
 		const diff = await triageDiff(ctx, base);
 		if (!diff.ok) return diff;
-		const harness = ctx.run.config.verifier ?? ctx.run.config.implementer;
 		const { tier } = ctx.run.config.review;
 		const earlier = ctx.run.claims.filter((c) => c.triage === true);
+		const harness = retryHarness(
+			ctx,
+			earlier.at(-1),
+			ctx.run.config.verifier ?? ctx.run.config.implementer,
+		);
 		const lane = `${Review.LANE}${earlier.length > 0 ? `#${earlier.length + 1}` : ""}`;
 		const sessionId = await open(ctx, plan.parent, harness, lane, false);
 		if (sessionId === undefined)
@@ -1264,7 +1409,8 @@ export namespace Claims {
 		// From the first triage: what an interrupted one edited counts against the next.
 		const tree =
 			earlier[0]?.tree ?? (await ctx.tree(RunStore.sessionDir(ctx.run)));
-		launch(ctx, plan, {
+		await launch(ctx, plan, {
+			failureRetry: retrying(earlier.at(-1)),
 			tree,
 			task: plan.parent,
 			harness,

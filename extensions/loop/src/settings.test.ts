@@ -34,6 +34,7 @@ describe("LoopSettings.inputs", () => {
 		expect(Object.keys(inputs)).toEqual([
 			"implementer",
 			"model",
+			"failover",
 			"verifier",
 			"budget.concurrency",
 			"budget.continuations",
@@ -53,6 +54,11 @@ describe("LoopSettings.inputs", () => {
 		expect(Object.keys(inputs).some((name) => name.startsWith("gates"))).toBe(
 			false,
 		);
+		expect(inputs.failover).toMatchObject({
+			default: "same harness",
+			options: ["same harness", "claude", "codex", "gemini"],
+			group: "Agents",
+		});
 		expect(inputs.verifier).toMatchObject({
 			default: "implementer",
 			options: ["implementer", "claude", "codex", "gemini"],

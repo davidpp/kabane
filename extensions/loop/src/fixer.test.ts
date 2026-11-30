@@ -122,9 +122,11 @@ createInterface({ input: process.stdin }).on("line", async line => {
 });
 `;
 
-const run = async (): Promise<RunStore.Run> => {
-	const agent = join(home, "agent.mjs");
-	writeFileSync(agent, AGENT);
+const run = async (scripted = false): Promise<RunStore.Run> => {
+	const agent = scripted
+		? join(import.meta.dir, "../../../packages/acp/scripts/scripted-agent.ts")
+		: join(home, "agent.mjs");
+	if (!scripted) writeFileSync(agent, AGENT);
 	const ended = await Runner.run("run-1", {
 		home,
 		basePath: home,
@@ -189,9 +191,52 @@ describe("Fixer.status", () => {
 			Fixer.status([fixer({ ...ended, outcome: "error", detail: "no cli" })]),
 		).toEqual({ kind: "failed", detail: "error: no cli" });
 	});
+	it("owes one fresh session after an untouched pass and counts findings separately after the retry", () => {
+		const first = claim({
+			lane: "fixer",
+			fixer: true,
+			endedAt: "2026-11-04T00:02:00.000Z",
+			outcome: "incomplete",
+			noProgress: true,
+			findings: ["a", "b"],
+		});
+		expect(Fixer.status([first]).kind).toBe("unstarted");
+		const second = { ...first, failureRetry: true };
+		expect(Fixer.status([first, second]).kind).toBe("ended");
+		expect(Fixer.untouched([first, second], ["a", "other"])).toBe(1);
+	});
 });
 
 describe("Runner fixer", () => {
+	it("retries an untouched fixer once and counts those findings apart from human work", async () => {
+		const parent = await add({ title: "parent" });
+		await add({ title: "subtask", parentTaskId: parent.id, state: "done" });
+		const { nit, edge, broken } = await findings(parent);
+		await Planner.updateTask(home, nit.id, { state: "waiting" });
+		createRun(parent);
+
+		const ended = await run(true);
+
+		expect([ended.status, ended.exit?.reason, ended.exit?.detail]).toEqual([
+			"completed",
+			"plan-done",
+			"2 findings the fixer did not attempt; 1 finding left open for a human",
+		]);
+		expect(
+			ended.claims
+				.filter((c) => c.fixer)
+				.map((c) => [c.outcome, c.noProgress, c.failureRetry]),
+		).toEqual([
+			["incomplete", true, false],
+			["incomplete", true, true],
+		]);
+		expect([await state(edge), await state(broken), await state(nit)]).toEqual([
+			"next",
+			"next",
+			"waiting",
+		]);
+	});
+
 	it("hands every finding to one fixer session after the lenses, then gates and completes", async () => {
 		const parent = await add({ title: "parent" });
 		await add({ title: "subtask", parentTaskId: parent.id, state: "done" });

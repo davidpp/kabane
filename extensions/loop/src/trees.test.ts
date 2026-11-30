@@ -193,7 +193,9 @@ const drive = async (
 ): Promise<RunStore.Run> => {
 	const agent = join(root, "agent.mjs");
 	writeFileSync(agent, AGENT);
-	const ended = await Runner.run("run-1", {
+	const controller = new AbortController();
+	const running = Runner.run("run-1", {
+		signal: controller.signal,
 		home,
 		basePath: home,
 		host: testHost(home),
@@ -219,6 +221,23 @@ const drive = async (
 		}),
 		tickMs: 5,
 	});
+	if (harness === "none") {
+		try {
+			for (let i = 0; i < 400; i++) {
+				const read = RunStore.readRaw(home, "run-1");
+				if (read.ok && read.value.steering.paused) break;
+				await Bun.sleep(5);
+			}
+			const read = RunStore.readRaw(home, "run-1");
+			expect(read.ok && read.value.exit?.reason).toBe(
+				RunStore.SESSION_FAILURE_PAUSE,
+			);
+		} finally {
+			controller.abort();
+			await running;
+		}
+	}
+	const ended = await running;
 	if (!ended.ok) throw ended.error;
 	return ended.value;
 };
@@ -814,7 +833,7 @@ else await Planner.deleteTask(home, id);
 
 			expect([ended.status, ended.exit?.reason]).toEqual([
 				"stopped",
-				"stalled",
+				"stop-requested",
 			]);
 			expect(ended.claims.length).toBeGreaterThan(0);
 			expect(ClaimTrees.all(ended)).toEqual([]);

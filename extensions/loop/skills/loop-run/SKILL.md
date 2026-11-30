@@ -51,3 +51,8 @@ What a run writes:
 - **Landing.** An unmerged branch sets `needsReview` on the issue. A `pr` landing records the pull request as the parent's GitHub upstream link and moves the parent to `waiting`; a `merge` landing moves it to `done`.
 
 The run's sessions, events and questions stay in its own directory, `$KABANE_HOME/loops/<runId>/`, not on the record: read them with `{{kabane}} loop status <runId>`.
+
+A session error with no progress is retried once in a fresh session, on
+`loop.failover` if set (the same tier on that harness), otherwise on its own harness.
+A second no-progress error pauses the run; read the cause in status and resume the
+same run after addressing it. These errors do not consume stall attempts.

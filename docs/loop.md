@@ -321,6 +321,13 @@ file overlap and past attempts, plus the project's scripts and lockfile. It can 
 - `loop.setup`: the dependency install command for each worktree a session works in: the
   run's own, for a single issue, a shared tree or the closing passes (review, fixer, final
   gates), and each subtask's.
+- `loop.failover`: optional harness for one fresh retry when a session errors without
+  progress (including a review session). The retry keeps its tier, resolved on the retry
+  harness. Unset, the same harness gets a fresh session. If that retry also errors without
+  progress, the run pauses with the harness's message, not a stall attempt. Use
+  `kabane loop resume <runId>` to attempt the claim again. A fixer that leaves all its
+  findings and the tree untouched also gets one fresh retry; if still untouched, its
+  findings are counted separately from those left open for a human.
 - `loop.stallAfter`: fewer attempts before stalling when past work has thrashed.
 
 Verifier lenses (`loop.lenses`) are also task-shaped choices in the form. The current
