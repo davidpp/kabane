@@ -456,7 +456,8 @@ describe("RunSteps", () => {
 					taskId: "01P41",
 					shortId: "PROJ-41",
 					outcome: "error",
-					detail: "Internal error: You've hit your weekly limit",
+					detail:
+						"Internal error: You've hit your weekly limit · resets 2pm\n[adapter] session prompt failed",
 				}),
 			],
 			gateRuns: [],
@@ -465,7 +466,7 @@ describe("RunSteps", () => {
 		const nodes = [LoopPlan.node(task("01P41", "next", [], "08:30:00"), [])];
 		expect(RunSteps.of(paused, nodes, NOW)[0]?.sessions?.[0]).toMatchObject({
 			state: "failed",
-			result: "You've hit your weekly limit",
+			result: "You've hit your weekly limit · resets 2pm",
 		});
 	});
 });

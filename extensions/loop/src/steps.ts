@@ -31,11 +31,12 @@ export namespace RunSteps {
 		Math.max(0, Date.parse(to) - Date.parse(from));
 
 	/**
-	 * A session's failure in the harness's own words, for a row that has a few cells for it: the
-	 * JSON-RPC class an ACP error leads with (`Internal error: `) tells the human nothing to act on.
+	 * A session's failure in the harness's own words, for a row that has a few cells for it: its
+	 * first line, since the adapter's stderr follows, without the JSON-RPC class an ACP error leads
+	 * with (`Internal error: `), which tells the human nothing to act on.
 	 */
 	export const cause = (detail: string): string =>
-		detail.replace(/^Internal error: /, "");
+		(detail.split("\n")[0] ?? "").replace(/^Internal error: /, "");
 
 	// A session that ended on its own is done; one that errored failed; one cancelled, interrupted
 	// or left open by a run that is over stopped. An `incomplete` fixer has had its pass; any other
