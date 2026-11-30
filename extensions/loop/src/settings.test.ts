@@ -55,8 +55,8 @@ describe("LoopSettings.inputs", () => {
 			false,
 		);
 		expect(inputs.failover).toMatchObject({
-			default: "same harness",
-			options: ["same harness", "claude", "codex", "gemini"],
+			default: "same",
+			options: ["same", "claude", "codex", "gemini"],
 			group: "Agents",
 		});
 		expect(inputs.verifier).toMatchObject({

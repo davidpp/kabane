@@ -446,6 +446,38 @@ describe("RunSteps", () => {
 			"pending land",
 		]);
 	});
+
+	it("a failed session's row is the harness's words: its ✗ already says error", () => {
+		const paused = finished({
+			status: "running",
+			endedAt: undefined,
+			claims: [
+				claim("PROJ-41", "08:36:18", "08:36:19", {
+					taskId: "01P41",
+					shortId: "PROJ-41",
+					outcome: "error",
+					detail:
+						"Internal error: You've hit your weekly limit · resets 2pm\n[adapter] session prompt failed",
+				}),
+			],
+			gateRuns: [],
+			review: undefined,
+		});
+		const nodes = [LoopPlan.node(task("01P41", "next", [], "08:30:00"), [])];
+		expect(RunSteps.of(paused, nodes, NOW)[0]?.sessions?.[0]).toMatchObject({
+			state: "failed",
+			result: "You've hit your weekly limit · resets 2pm",
+		});
+	});
+});
+
+describe("RunSteps.cause", () => {
+	it("drops the JSON-RPC class only when the harness's words follow it", () => {
+		expect(RunSteps.cause("Internal error: quota\n[adapter] stderr")).toBe(
+			"quota",
+		);
+		expect(RunSteps.cause("Internal error: ")).toBe("Internal error: ");
+	});
 });
 
 describe("RunSteps after the branch was pruned", () => {

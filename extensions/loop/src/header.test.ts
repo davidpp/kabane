@@ -105,6 +105,29 @@ describe("LoopHeader.state", () => {
 			"⏸ paused · 1 session finishing · p resumes",
 		);
 	});
+
+	it("a run a session failure paused names the harness's words, not the JSON-RPC class", () => {
+		const paused = run({
+			steering: { paused: true, skipped: [], next: [] },
+			exit: {
+				reason: RunStore.SESSION_FAILURE_PAUSE,
+				detail: "Internal error: You've hit your weekly limit",
+			},
+		});
+		expect(LoopHeader.state(paused, null, NOW)).toEqual({
+			text: "⏸ You've hit your weekly limit · p resumes",
+			tone: "accent",
+			bold: true,
+		});
+		// Resumed, the runner clears the exit with the pause; a human pause after it reads as one.
+		expect(
+			LoopHeader.state(
+				run({ steering: { paused: true, skipped: [], next: [] } }),
+				null,
+				NOW,
+			).text,
+		).toStartWith("⏸ paused");
+	});
 });
 
 describe("LoopHeader.state past the subtasks", () => {
@@ -305,6 +328,59 @@ describe("LoopHeader.lines", () => {
 		expect(textOf(LoopHeader.lines(over, left, NOW, 30))[0]).toBe(
 			"KAB-1   ✓ completed · 1 left",
 		);
+	});
+
+	it("cuts a failure's cause to the row and keeps the key that resumes", () => {
+		const paused = run({
+			steering: { paused: true, skipped: [], next: [] },
+			exit: {
+				reason: RunStore.SESSION_FAILURE_PAUSE,
+				detail:
+					"Internal error: You've hit your weekly limit · resets 2pm (America/Toronto)",
+			},
+		});
+		const [narrow] = textOf(LoopHeader.lines(paused, plan, NOW, 38));
+		expect(narrow).toBe("KAB-1  ⏸ You've hit your… · p resumes");
+		expect(narrow?.length).toBeLessThanOrEqual(38);
+		expect(textOf(LoopHeader.lines(paused, plan, NOW, 98))).toEqual([
+			"KAB-1     ⏸ You've hit your weekly limit · resets 2pm (America/Toronto) · p resumes · 2 sessions",
+		]);
+	});
+
+	const failedWith = (detail: string | undefined) =>
+		run({
+			steering: { paused: true, skipped: [], next: [] },
+			exit: {
+				reason: RunStore.SESSION_FAILURE_PAUSE,
+				...(detail === undefined ? {} : { detail }),
+			},
+		});
+
+	it("cuts a cause of wide characters and emoji in terminal cells, on whole graphemes", () => {
+		for (const detail of [
+			"界".repeat(30),
+			"🚫".repeat(30),
+			`quota ${"👩‍💻".repeat(20)}`,
+		]) {
+			const [row] = textOf(LoopHeader.lines(failedWith(detail), plan, NOW, 38));
+			expect(row).toEndWith("… · p resumes");
+			expect(Bun.stringWidth(row ?? "")).toBeLessThanOrEqual(38);
+			// No lone surrogate: every code point survives a round trip.
+			expect(row).toBe(row?.toWellFormed());
+		}
+		expect(
+			textOf(LoopHeader.lines(failedWith("界".repeat(30)), plan, NOW, 38)),
+		).toEqual([`KAB-1  ⏸ ${"界".repeat(8)}… · p resumes`]);
+	});
+
+	it("says the session failed when the harness said nothing, or only the JSON-RPC class", () => {
+		for (const detail of [undefined, "", "   "])
+			expect(LoopHeader.state(failedWith(detail), null, NOW).text).toBe(
+				"⏸ session failed · p resumes",
+			);
+		expect(
+			LoopHeader.state(failedWith("Internal error: "), null, NOW).text,
+		).toBe("⏸ Internal error: · p resumes");
 	});
 
 	it("spells the spend in the run's currency", () => {

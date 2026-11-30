@@ -60,7 +60,10 @@ On the board, a run's tab opens on its run row and its map. The run row names th
 says what the run is doing in words: `● recheck · 2 of 5 done · 2 live · 40m28s · $17.50` while
 it runs, `? docs-recheck waits on you` when a session asks you something, and
 `✓ completed · 6 findings left for you · 46m52s` once it is over. Continuations show there once
-the run has used one.
+the run has used one. A run you paused reads `⏸ paused · 1 session finishing · p resumes`; one a
+failing session paused names the harness's message instead, cut to the pane's width,
+`⏸ You've hit your weekly limit · resets 2pm · p resumes`, and the failed sessions' rows on the map
+say it too.
 
 The map under it has one row per step, in the order the run takes them: implement (its
 subtasks), the gates, triage, the lenses' review, the fixer, the rechecks of its diff and the

@@ -35,7 +35,7 @@ callee owns the file.
 An extension's board ports are extension code that a person reads on the board, so the glob
 gives them to the Pluginwright and the forty-column failure goes unwatched. For an issue that
 touches one, paste the Pluginwright's few-liner and add to the prompt's reading list
-`packages/board/AGENTS.md` and `packages/board/DESIGN.md`, with the Compositor's failure to
+`packages/board/AGENTS.md` and the root `DESIGN.md`, with the Compositor's failure to
 watch for: a view that fits your terminal and breaks at forty columns.
 
 ## Few-liners
