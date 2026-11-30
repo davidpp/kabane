@@ -30,7 +30,10 @@ because its brief does not carry the parent's. A decision still open is not writ
 options: once the issue is filed, ask it on the issue with `kabane_ask`.
 
 **Verify.** The concrete steps and what to observe, under the testing constraints in
-AGENTS.md. List the checks nothing can script (keys, GUIs, a deploy) as manual here, so the
+AGENTS.md. When the change alters anything a person sees while it happens (a run's state, a
+stop or pause and its reason, a setting, a row), name each surface that shows it, the board
+included, and the step that looks at it there: a state the CLI prints and the board does not is
+half delivered. List the checks nothing can script (keys, GUIs, a deploy) as manual here, so the
 agent does not try. The agent reports each of these in its handoff, and each manual one under
 "Not verified".
 
