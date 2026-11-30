@@ -149,13 +149,15 @@ export namespace Review {
 	const WITHHELD: Partial<Record<Size, readonly string[]>> = {
 		medium: ["frontier"],
 	};
+	const withheldFrom = (sized: Sized | undefined): readonly string[] =>
+		sized ? (WITHHELD[sized.size] ?? []) : [];
 
 	/** The tiers triage may give a group of a change this size: frontier only to a large one. */
 	export const offered = (
 		tiers: readonly string[],
 		sized: Sized | undefined,
 	): string[] => {
-		const withheld = sized ? (WITHHELD[sized.size] ?? []) : [];
+		const withheld = withheldFrom(sized);
 		return tiers.filter((t) => !withheld.includes(t));
 	};
 
@@ -253,8 +255,10 @@ export namespace Review {
 		answer: Answer,
 		lenses: readonly Lens[],
 		tiers: readonly string[],
+		sized: Sized | undefined,
 	): Decided => {
 		const notes: string[] = [];
+		const withheld = withheldFrom(sized);
 		const known = new Map(lenses.map((l) => [l.name, l]));
 		const placed = new Set<string>();
 		const take = (name: string): boolean => {
@@ -276,7 +280,9 @@ export namespace Review {
 				asked !== undefined && !tiers.includes(asked) ? undefined : asked;
 			if (asked !== undefined && tier === undefined)
 				notes.push(
-					`triage asked for tier ${g.tier}, which is not a tier (${tiers.join(", ")}): ${names.join("+")} runs on the run's model`,
+					sized && withheld.includes(asked)
+						? `triage asked for tier ${asked}, which is withheld from a ${sized.size} change: ${names.join("+")} runs on the run's model`
+						: `triage asked for tier ${g.tier}, which is not a tier (${tiers.join(", ")}): ${names.join("+")} runs on the run's model`,
 				);
 			return [
 				{
@@ -307,12 +313,13 @@ export namespace Review {
 
 	/**
 	 * The plan a triage session's end gives: its normalized answer when it finished with
-	 * one, every lens on its own otherwise, saying why.
+	 * one, every lens on its own otherwise, saying why. `sized` names the tiers withheld from it.
 	 */
 	export const decide = (
 		ended: { outcome: string; detail?: string; summary?: string },
 		lenses: readonly Lens[],
 		tiers: readonly string[],
+		sized?: Sized,
 	): Decided => {
 		const names = lenses.map((l) => l.name);
 		if (ended.outcome !== "done")
@@ -325,7 +332,7 @@ export namespace Review {
 			};
 		const answer = answerIn(ended.summary ?? "");
 		return answer
-			? bound(answer, lenses, tiers)
+			? bound(answer, lenses, tiers, sized)
 			: {
 					plan: fallback(names, "triage answered no review plan"),
 					notes: [],

@@ -543,7 +543,7 @@ describe("Runner review triage", () => {
 			{ lenses: ["functional", "quality"], reason: "risky" },
 		]);
 		expect(trace("warning")).toContain(
-			"triage asked for tier frontier, which is not a tier (balanced, fast): functional+quality runs on the run's model",
+			"triage asked for tier frontier, which is withheld from a medium change: functional+quality runs on the run's model",
 		);
 	});
 

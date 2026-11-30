@@ -530,7 +530,7 @@ export namespace Claims {
 				: undefined;
 		const review =
 			work.kind === "triage"
-				? Review.decide(outcome, work.lenses, work.tiers)
+				? Review.decide(outcome, work.lenses, work.tiers, ctx.run.reviewSize)
 				: undefined;
 		return {
 			taskId: task.id,
