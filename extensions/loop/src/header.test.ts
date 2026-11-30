@@ -347,6 +347,42 @@ describe("LoopHeader.lines", () => {
 		]);
 	});
 
+	const failedWith = (detail: string | undefined) =>
+		run({
+			steering: { paused: true, skipped: [], next: [] },
+			exit: {
+				reason: RunStore.SESSION_FAILURE_PAUSE,
+				...(detail === undefined ? {} : { detail }),
+			},
+		});
+
+	it("cuts a cause of wide characters and emoji in terminal cells, on whole graphemes", () => {
+		for (const detail of [
+			"界".repeat(30),
+			"🚫".repeat(30),
+			`quota ${"👩‍💻".repeat(20)}`,
+		]) {
+			const [row] = textOf(LoopHeader.lines(failedWith(detail), plan, NOW, 38));
+			expect(row).toEndWith("… · p resumes");
+			expect(Bun.stringWidth(row ?? "")).toBeLessThanOrEqual(38);
+			// No lone surrogate: every code point survives a round trip.
+			expect(row).toBe(row?.toWellFormed());
+		}
+		expect(
+			textOf(LoopHeader.lines(failedWith("界".repeat(30)), plan, NOW, 38)),
+		).toEqual([`KAB-1  ⏸ ${"界".repeat(8)}… · p resumes`]);
+	});
+
+	it("says the session failed when the harness said nothing, or only the JSON-RPC class", () => {
+		for (const detail of [undefined, "", "   "])
+			expect(LoopHeader.state(failedWith(detail), null, NOW).text).toBe(
+				"⏸ session failed · p resumes",
+			);
+		expect(
+			LoopHeader.state(failedWith("Internal error: "), null, NOW).text,
+		).toBe("⏸ Internal error: · p resumes");
+	});
+
 	it("spells the spend in the run's currency", () => {
 		const euros = run({}, { currency: "EUR" });
 		const priced = {

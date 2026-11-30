@@ -33,10 +33,10 @@ export namespace RunSteps {
 	/**
 	 * A session's failure in the harness's own words, for a row that has a few cells for it: its
 	 * first line, since the adapter's stderr follows, without the JSON-RPC class an ACP error leads
-	 * with (`Internal error: `), which tells the human nothing to act on.
+	 * with (`Internal error: `), which tells the human nothing to act on, unless nothing follows it.
 	 */
 	export const cause = (detail: string): string =>
-		(detail.split("\n")[0] ?? "").replace(/^Internal error: /, "");
+		(detail.split("\n")[0] ?? "").replace(/^Internal error: (?=\S)/, "");
 
 	// A session that ended on its own is done; one that errored failed; one cancelled, interrupted
 	// or left open by a run that is over stopped. An `incomplete` fixer has had its pass; any other

@@ -63,6 +63,21 @@ export namespace LoopHeader {
 
 	const RESUMES = " · p resumes";
 
+	const graphemes = new Intl.Segmenter();
+
+	// The head of `text` that fills at most `room` terminal cells, whole graphemes only: a harness's
+	// message may hold wide characters or emoji, which `.length` miscounts and `slice` can split.
+	const cut = (text: string, room: number): string => {
+		let head = "";
+		let used = 0;
+		for (const { segment } of graphemes.segment(text)) {
+			used += Bun.stringWidth(segment);
+			if (used > room) break;
+			head += segment;
+		}
+		return head;
+	};
+
 	// A paused run says what holds it and keeps the key that resumes it. One a session failure
 	// paused says what failed, in the harness's words, the cause giving up its tail to `room`.
 	const paused = (run: RunStore.Run, live: number, room: number): Part => {
@@ -72,13 +87,14 @@ export namespace LoopHeader {
 				tone: "accent",
 				bold: true,
 			};
-		const cause = RunSteps.cause(run.exit.detail ?? "session failed");
+		const said = RunSteps.cause(run.exit.detail ?? "").trim();
+		const cause = said === "" ? "session failed" : said;
 		const keep = room - "⏸ ".length - RESUMES.length;
 		return {
 			text:
-				cause.length <= keep
+				Bun.stringWidth(cause) <= keep
 					? `⏸ ${cause}${RESUMES}`
-					: `⏸ ${cause.slice(0, Math.max(0, keep - 1)).trimEnd()}…${RESUMES}`,
+					: `⏸ ${cut(cause, keep - 1).trimEnd()}…${RESUMES}`,
 			tone: "accent",
 			bold: true,
 		};
@@ -232,9 +248,12 @@ export namespace LoopHeader {
 	): HeaderPart[][] => {
 		const id = run.parentShortId;
 		const named = state(run, plan, now, asking, width - id.length - 2);
-		const room = Math.max(0, width - id.length - 2 - named.text.length);
+		const room = Math.max(
+			0,
+			width - id.length - 2 - Bun.stringWidth(named.text),
+		);
 		const rest = fitting(facts(run, plan, now, asking !== undefined), room);
-		const right = named.text.length + rest.length;
+		const right = Bun.stringWidth(named.text) + rest.length;
 		const title = plan?.parent.title ?? "";
 		const titleRoom = width - id.length - 4 - right;
 		const shown =

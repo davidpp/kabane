@@ -471,6 +471,15 @@ describe("RunSteps", () => {
 	});
 });
 
+describe("RunSteps.cause", () => {
+	it("drops the JSON-RPC class only when the harness's words follow it", () => {
+		expect(RunSteps.cause("Internal error: quota\n[adapter] stderr")).toBe(
+			"quota",
+		);
+		expect(RunSteps.cause("Internal error: ")).toBe("Internal error: ");
+	});
+});
+
 describe("RunSteps after the branch was pruned", () => {
 	it("no longer leaves the branch to the human, and the landing says it went", () => {
 		const after = { worktree: "pruned" } as const;
