@@ -7,7 +7,8 @@ finds, and where should a run stop offering frontier review?
 
 Size predicts findings. Over the 31 runs below, the rank correlation (Spearman) of changed lines
 with findings filed by the review is 0.81, of files with findings 0.69, and of lines with p0/p1
-findings 0.51. Lens cost follows lines too (0.82 over the 25 runs whose review sessions were
+findings 0.51. Size is not alone in those figures: the tier, the number of lenses and the
+project all moved with it, and the table cannot separate them. Lens cost follows lines too (0.82 over the 25 runs whose review sessions were
 priced). So the run sizes its change before triage, with these thresholds
 (`extensions/loop/src/review.ts`, `Review.size`):
 
@@ -20,12 +21,15 @@ priced). So the run sizes its change before triage, with these thresholds
 Lines lead because files alone mislead: JKAB-20 changed 4 files and its review filed three p0/p1
 findings. A file count over 15 keeps a change from small and does nothing else.
 
-- **Under 150 lines** (10 runs sized small): every review filed something, 1 to 3 findings. One run
-  of the 10 had a p0/p1 (JPAT-61, on the run's model). None ran at frontier.
-- **150 to 399 lines** (8 runs sized medium, JCAB-468 among them, raised from small): 2 runs had
-  p0/p1 findings (JCAB-670, JCAB-496), both found without frontier. One run here had a frontier
-  group (JCAB-467, lens cost 3.19); its 6 findings had no p0/p1.
-- **400 lines or more** (13 runs sized large): 9 runs had p0/p1 findings. 9 of the 13 had a
+By lines alone:
+
+- **Under 150 lines** (11 runs): every review filed something, 1 to 3 findings. One run of the
+  11 had a p0/p1 (JPAT-61, on the run's model). None ran at frontier. JCAB-468 is among them by
+  lines; its reopen and red gate raise it to medium in the Sized now column.
+- **150 to 399 lines** (7 runs): 2 runs had p0/p1 findings (JCAB-670, JCAB-496), both found
+  without frontier. One run here had a frontier group (JCAB-467, lens cost 3.19); its 6
+  findings had no p0/p1.
+- **400 lines or more** (13 runs): 9 runs had p0/p1 findings. 9 of the 13 had a
   frontier group, and every frontier session over $5 is in this band.
 
 ## What the table does not show
