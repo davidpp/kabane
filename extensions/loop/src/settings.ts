@@ -44,9 +44,7 @@ export namespace LoopSettings {
 	};
 
 	const lookOf = (host: Host, field: SettingField): Look =>
-		nameOf(field) === "failover"
-			? { label: "failover", group: "Agents", none: "same harness" }
-			: host.settings.lookOf(looks, field.path);
+		host.settings.lookOf(looks, field.path);
 
 	const objectSchema = (host: Host) =>
 		host.z.record(host.z.string(), host.z.unknown());
