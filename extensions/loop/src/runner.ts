@@ -678,10 +678,7 @@ export namespace Runner {
 			const exit = await tick(ctx, state);
 			if (exit) return halt(ctx, exit);
 			if (ctx.settled.length === 0) await nap(ctx, ctx.deps.tickMs ?? TICK_MS);
-			if (
-				(await Claims.settleAll(ctx)) &&
-				ctx.run.exit?.reason !== RunStore.SESSION_FAILURE_PAUSE
-			)
+			if (await Claims.settleAll(ctx))
 				return halt(ctx, {
 					status: "stopped",
 					reason: "stalled",
