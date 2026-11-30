@@ -15,6 +15,7 @@
  *   ask permission  a tool call that asks before it runs
  *   plan            a plan ticking through its entries
  *   tools           a few tool calls with their input and output
+ *   session-error   a prompt containing the marker fails before doing work
  *   long            a long reply, streamed in chunks
  *   anything else   echoed back
  *
@@ -38,6 +39,7 @@ import {
 	methods,
 	ndJsonStream,
 	PROTOCOL_VERSION,
+	RequestError,
 } from "@agentclientprotocol/sdk";
 import { z } from "zod";
 import type { AcpClient } from "../src/client";
@@ -562,6 +564,14 @@ const app = agent({ name: "kabane-scripted" })
 	})
 	.onRequest(methods.agent.session.prompt, async (c) => {
 		cancelled = false;
+		if (typed(c.params.prompt).includes("session-error")) {
+			process.stderr.write("[scripted adapter] session prompt failed\n");
+			await Bun.sleep(10);
+			throw RequestError.internalError(
+				undefined,
+				"You've hit your weekly limit · resets 2pm (America/Toronto)",
+			);
+		}
 		const ended = await turn(
 			{ client: c.client, sessionId: c.params.sessionId },
 			typed(c.params.prompt),

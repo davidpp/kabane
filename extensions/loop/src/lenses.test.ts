@@ -474,8 +474,8 @@ describe("LoopPlan.findings", () => {
 describe("Runner lenses", () => {
 	// The real runner on a plan whose work is done and whose gates pass: it runs the gates, then
 	// starts the lens as a session on the parent. The launch points at no harness, so the lens
-	// fails without reaching one, and the run stops saying so rather than completing unreviewed.
-	it("reviews only after the gates, on the parent, and a lens that fails stops the run", async () => {
+	// fails without reaching one, and the run pauses after one retry rather than completing unreviewed.
+	it("reviews only after the gates, on the parent, and a lens that fails before work pauses after one retry", async () => {
 		const parent = await add("parent");
 		await add("child", { parentTaskId: parent.id, state: "done" });
 		const config = LoopConfig.Schema.safeParse({
@@ -500,7 +500,9 @@ describe("Runner lenses", () => {
 			gateRuns: [],
 		});
 		if (!created.ok) throw created.error;
-		const ended = await Runner.run("run-1", {
+		const controller = new AbortController();
+		const running = Runner.run("run-1", {
+			signal: controller.signal,
 			home,
 			basePath: home,
 			host: testHost(home),
@@ -511,15 +513,29 @@ describe("Runner lenses", () => {
 			}),
 			tickMs: 5,
 		});
-		if (!ended.ok) throw ended.error;
+		try {
+			for (let i = 0; i < 400; i++) {
+				const read = RunStore.readRaw(home, "run-1");
+				if (read.ok && read.value.steering.paused) break;
+				await Bun.sleep(5);
+			}
+			const paused = RunStore.readRaw(home, "run-1");
+			if (!paused.ok) throw paused.error;
+			expect([paused.value.status, paused.value.exit?.reason]).toEqual([
+				"running",
+				RunStore.SESSION_FAILURE_PAUSE,
+			]);
+			expect(
+				paused.value.claims.map((c) => [c.lenses, c.lane, c.taskId, c.outcome]),
+			).toEqual([
+				[["functional"], "functional-lens", parent.id, "error"],
+				[["functional"], "functional-lens#2", parent.id, "error"],
+			]);
+		} finally {
+			controller.abort();
+			await running;
+		}
 
-		expect([ended.value.status, ended.value.exit?.reason]).toEqual([
-			"stopped",
-			"lens-failed",
-		]);
-		expect(
-			ended.value.claims.map((c) => [c.lenses, c.lane, c.taskId, c.outcome]),
-		).toEqual([[["functional"], "functional-lens", parent.id, "error"]]);
 		const events = RunStore.readEvents(home, "run-1");
 		const types = events.ok ? events.value.map((e) => e.type) : [];
 		expect(types.indexOf("gate_passed")).toBeLessThan(types.indexOf("claim"));

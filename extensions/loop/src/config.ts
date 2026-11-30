@@ -281,6 +281,12 @@ export namespace LoopConfig {
 				.describe(
 					"How much review a run gets; edit dotted keys (loop.review.mode, loop.review.tier).",
 				),
+			failover: z
+				.enum(Harnesses.IDS)
+				.optional()
+				.describe(
+					"Harness for one fresh retry of a session that made no progress; absent, retry on the same harness.",
+				),
 			/** The harness every lens runs on; absent, the implementer. */
 			verifier: z
 				.enum(Harnesses.IDS)

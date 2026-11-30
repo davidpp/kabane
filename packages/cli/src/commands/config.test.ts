@@ -202,6 +202,7 @@ describe.concurrent("config through the real CLI", () => {
 					"loop.maxWorktrees",
 					"loop.lenses",
 					"loop.recheck",
+					"loop.failover",
 					"loop.verifier",
 				].sort(),
 			);

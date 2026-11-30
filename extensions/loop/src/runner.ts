@@ -160,7 +160,15 @@ export namespace Runner {
 				}
 			}
 		}
-		RunState.save(ctx, { ...ctx.run, steering, inboxRead: inbox.value.next });
+		RunState.save(ctx, {
+			...ctx.run,
+			steering,
+			inboxRead: inbox.value.next,
+			...(!steering.paused &&
+			ctx.run.exit?.reason === RunStore.SESSION_FAILURE_PAUSE
+				? { exit: undefined }
+				: {}),
+		});
 	};
 
 	// Work a human parked or took only a human releases: the run never overrules them. Skipping it
@@ -250,6 +258,8 @@ export namespace Runner {
 		readInbox(ctx);
 		if (ctx.stopRequested)
 			return { status: "stopped", reason: "stop-requested" };
+		if (ctx.run.exit?.reason === RunStore.SESSION_FAILURE_PAUSE)
+			return undefined;
 		const verdict = Budget.check(
 			ctx.run.config.budget,
 			ctx.run.usage,
@@ -362,6 +372,27 @@ export namespace Runner {
 		);
 	};
 
+	const findingsDetail = (
+		plan: LoopPlan.Plan,
+		claims: readonly RunStore.Claim[],
+		findings: readonly LoopPlan.Node[],
+	): { detail?: string } => {
+		const { open } = LoopPlan.findings(plan);
+		const untouched = Fixer.untouched(
+			claims,
+			findings.map((node) => node.task.id),
+		);
+		const detail = [
+			...(untouched
+				? [`${plural(untouched, "finding")} the fixer did not attempt`]
+				: []),
+			...(open > untouched
+				? [`${plural(open - untouched, "finding")} left open for a human`]
+				: []),
+		].join("; ");
+		return detail ? { detail } : {};
+	};
+
 	/**
 	 * The work is done and nothing is running. The phases that follow, each once: the gates on the
 	 * result, on work that passes them the triage that plans the review (`Review`) and the lenses
@@ -379,7 +410,7 @@ export namespace Runner {
 		// Skipped lenses count as reviewed: only the plan's groups are owed a session.
 		const reviewed = Lenses.status(
 			Review.reviewed(ctx.run.config, ctx.run.review),
-			ctx.run.claims,
+			RunStore.reviewClaims(ctx.run.claims),
 		);
 		const lensesDone = Lenses.finished(reviewed);
 		const fixer = Fixer.status(ctx.run.claims);
@@ -391,7 +422,11 @@ export namespace Runner {
 		const fixerDone =
 			fixer.kind === "ended" ||
 			(fixer.kind === "unstarted" && findings.length === 0);
-		const rechecks = Lenses.rechecks(ctx.run.config, ctx.run.claims, plan);
+		const rechecks = Lenses.rechecks(
+			ctx.run.config,
+			RunStore.reviewClaims(ctx.run.claims),
+			plan,
+		);
 		const recheckDone = Lenses.finished(rechecks);
 		if (
 			Stop.evaluate(plan, { gatesGreen, lensesDone, fixerDone, recheckDone })
@@ -404,13 +439,10 @@ export namespace Runner {
 				if (ctx.stopRequested)
 					return { status: "stopped", reason: "stop-requested" };
 			}
-			const { open } = LoopPlan.findings(plan);
 			return {
 				status: "completed",
 				reason: "plan-done",
-				...(open > 0
-					? { detail: `${plural(open, "finding")} left open for a human` }
-					: {}),
+				...findingsDetail(plan, ctx.run.claims, findings),
 			};
 		}
 		if (ctx.run.worktree && ctx.run.config.setup && !ctx.runTreeReady) {

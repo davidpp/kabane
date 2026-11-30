@@ -177,6 +177,89 @@ describe("Runner resume", () => {
 	});
 });
 
+describe("Runner session failure", () => {
+	it("pauses after two fresh no-progress sessions, resumes, and preserves the weekly limit message", async () => {
+		const parent = await add("session-error");
+		const config = LoopConfig.Schema.parse({
+			failover: "codex",
+			stallAfter: 1,
+		});
+		const run = await orphaned("failure", {
+			parentId: parent.id,
+			parentShortId: parent.shortId ?? parent.id,
+			status: "pending",
+			steering: Steering.INITIAL,
+			config,
+		});
+		const controller = new AbortController();
+		const launch = {
+			command: "bun",
+			args: [
+				join(
+					import.meta.dir,
+					"../../../packages/acp/scripts/scripted-agent.ts",
+				),
+			],
+		};
+		const running = Runner.run(run.id, {
+			...deps(controller.signal),
+			overrides: TestHarnesses.overrides({ claude: launch, codex: launch }),
+		});
+		const untilPaused = async (count: number): Promise<RunStore.Run> => {
+			for (let i = 0; i < 400; i++) {
+				const read = RunStore.readRaw(home, run.id);
+				if (
+					read.ok &&
+					read.value.steering.paused &&
+					read.value.claims.length === count
+				)
+					return read.value;
+				await Bun.sleep(10);
+			}
+			throw new Error("run did not pause");
+		};
+		try {
+			const first = await untilPaused(2);
+			const message =
+				"Internal error: You've hit your weekly limit · resets 2pm (America/Toronto)";
+			expect(
+				first.claims.map((c) => [
+					c.harness,
+					c.outcome,
+					c.detail?.split("\n")[0],
+				]),
+			).toEqual([
+				["claude", "error", message],
+				["codex", "error", message],
+			]);
+			expect(
+				first.claims.every((c) =>
+					c.detail?.includes("[scripted adapter] session prompt failed"),
+				),
+			).toBe(true);
+			expect(first.stall?.unchanged).toBe(0);
+			expect(first.exit?.detail?.split("\n")[0]).toBe(message);
+			expect(
+				RunStore.appendInbox(home, run.id, {
+					kind: "resume",
+					at: new Date().toISOString(),
+				}).ok,
+			).toBe(true);
+			const second = await untilPaused(4);
+			expect(second.claims.map((c) => c.harness)).toEqual([
+				"claude",
+				"codex",
+				"claude",
+				"codex",
+			]);
+			expect(new Set(second.claims.map((c) => c.sessionId)).size).toBe(4);
+		} finally {
+			controller.abort();
+			await running;
+		}
+	}, 15_000);
+});
+
 // A harness that never answers ACP `initialize`, as an adapter stuck in an npx download or an
 // auth prompt would be: a real child, so the test can see whether the stop leaves it running.
 describe("Runner stop during a session's handshake", () => {

@@ -925,6 +925,7 @@ describe("Claims.lens on a group", () => {
 		const parent = await add("parent", { state: "in_progress" });
 		const config = LoopConfig.Schema.safeParse({
 			lenses: ["functional", "quality"],
+			failover: "codex",
 			tiers: { claude: { fast: "sonnet" } },
 		});
 		if (!config.success) throw config.error;
@@ -951,6 +952,7 @@ describe("Claims.lens on a group", () => {
 			...ctx.deps,
 			overrides: TestHarnesses.overrides({
 				claude: { command: "/nonexistent/harness" },
+				codex: { command: "/nonexistent/harness" },
 			}),
 		};
 		const plan = await LoopPlan.load(testHost(home).record, parent.id);
@@ -984,15 +986,41 @@ describe("Claims.lens on a group", () => {
 		);
 
 		await Promise.all([...ctx.live.values()].map((l) => l.settled));
-		await Claims.settleAll(ctx);
-		const ended = Lenses.status(config.data.lenses, ctx.run.claims);
-		expect(ended.failed.map((f) => f.name)).toEqual(["functional", "quality"]);
+		const failure =
+			"Internal error: Claude ended the turn without returning results for tool calls: srvtoolu_01FpB4ys5hGRMcnfkejTCJn5";
+		for (const settled of ctx.settled)
+			settled.outcome = { outcome: "error", detail: failure };
+		expect(await Claims.settleAll(ctx)).toBe(false);
+		const ended = Lenses.status(
+			config.data.lenses,
+			RunStore.reviewClaims(ctx.run.claims),
+		);
+		expect(ended.pending).toEqual(["functional", "quality"]);
+		expect(ctx.run.claims.at(-1)).toMatchObject({
+			outcome: "error",
+			detail: failure,
+			noProgress: true,
+		});
+		expect(ctx.run.steering.paused).toBe(false);
 
 		// The same group again, in whatever order, is its second attempt.
 		await Claims.lens(ctx, ["quality", "functional"], plan.value);
-		expect(ctx.run.claims.at(-1)?.lane).toBe("quality+functional-lens#2");
+		expect(ctx.run.claims.at(-1)).toMatchObject({
+			lane: "quality+functional-lens#2",
+			harness: "codex",
+			tier: "fast",
+			failureRetry: true,
+		});
 		await Promise.all([...ctx.live.values()].map((l) => l.settled));
-		await Claims.settleAll(ctx);
+		for (const settled of ctx.settled)
+			settled.outcome = { outcome: "error", detail: failure };
+		expect(await Claims.settleAll(ctx)).toBe(false);
+		expect(ctx.run.steering.paused).toBe(true);
+		expect(ctx.run.exit).toEqual({
+			reason: "paused: session-failure",
+			detail: failure,
+		});
+		expect(ctx.run.stall).toBeUndefined();
 	});
 });
 

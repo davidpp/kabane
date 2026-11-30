@@ -447,11 +447,26 @@ describe("Runner scheduling", () => {
 					stallAfter: 1,
 					budget: { concurrency },
 				});
-				const ended = await Runner.run(run.id, deps());
-				if (!ended.ok) throw ended.error;
-				expect(ended.value.claims.map((claim) => claim.taskId)).toEqual(
-					concurrency === 1 ? [a.id] : [a.id, c.id],
-				);
+				const controller = new AbortController();
+				const running = Runner.run(run.id, {
+					...deps(),
+					signal: controller.signal,
+				});
+				try {
+					await until(() => readRun().steering.paused);
+					const paused = readRun();
+					const expected = concurrency === 1 ? [a.id] : [a.id, c.id];
+					expect(
+						paused.claims.slice(0, concurrency).map((claim) => claim.taskId),
+					).toEqual(expected);
+					expect(new Set(paused.claims.map((claim) => claim.taskId))).toEqual(
+						new Set(expected),
+					);
+					expect(paused.exit?.reason).toBe(RunStore.SESSION_FAILURE_PAUSE);
+				} finally {
+					controller.abort();
+					await running;
+				}
 			});
 		}
 	}

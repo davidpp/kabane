@@ -85,6 +85,12 @@ export namespace RunStore {
 		endedAt: z.string().optional(),
 		outcome: z.enum(OUTCOMES).optional(),
 		detail: z.string().optional(),
+		/** Progress at launch, before the harness could change the work. */
+		progress: z.string().optional(),
+		/** This fresh session is the one automatic retry of a no-progress session. */
+		failureRetry: z.boolean().optional(),
+		/** An ended session left no progress; the scheduler owes a fresh attempt unless a fixer exhausted its retry. */
+		noProgress: z.boolean().optional(),
 		continuations: z.number().int().min(0).default(0),
 		/**
 		 * The verifier lenses this session reviewed through, one or several, on the parent; absent for
@@ -263,6 +269,14 @@ export namespace RunStore {
 
 	export const newSessionId = (): string => randomUUID();
 
+	/** Present retryable reviews as pending to the review scheduler, keeping the actual error in run.json. */
+	export const reviewClaims = (claims: readonly Claim[]): Claim[] =>
+		claims.map((claim) =>
+			claim.noProgress && claim.outcome === "error"
+				? { ...claim, outcome: "interrupted" }
+				: claim,
+		);
+
 	/** A triage, a lens, the fixer or a recheck: a session that holds the parent without taking it. */
 	export const reviews = (claim: Claim): boolean =>
 		claim.triage === true ||
@@ -287,6 +301,9 @@ export namespace RunStore {
 	 * restarts it.
 	 */
 	export const LANDING_UNRECOVERED = "landing-unrecovered";
+
+	/** A live run whose next claim waits for the human to resume it. */
+	export const SESSION_FAILURE_PAUSE = "paused: session-failure";
 
 	/**
 	 * Whether a runner left the run for a restart to take up: it died under it, or stopped at boot

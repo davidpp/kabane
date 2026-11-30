@@ -16,9 +16,24 @@ export namespace Fixer {
 		/** Its session errored or was cancelled before it could work the findings. */
 		| { kind: "failed"; detail: string };
 
+	export const untouched = (
+		claims: readonly RunStore.Claim[],
+		open: readonly string[],
+	): number => {
+		const last = claims.findLast((c) => c.fixer === true);
+		return last?.noProgress && last.failureRetry
+			? open.filter((id) => last.findings?.includes(id)).length
+			: 0;
+	};
+
 	export const status = (claims: readonly RunStore.Claim[]): Status => {
 		const last = claims.findLast((c) => c.fixer === true);
-		if (!last || last.outcome === "interrupted") return { kind: "unstarted" };
+		if (
+			!last ||
+			last.outcome === "interrupted" ||
+			(last.noProgress && (last.outcome === "error" || !last.failureRetry))
+		)
+			return { kind: "unstarted" };
 		if (last.endedAt === undefined) return { kind: "running" };
 		if (last.outcome === "done" || last.outcome === "incomplete")
 			return { kind: "ended" };
