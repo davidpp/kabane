@@ -1,3 +1,4 @@
+import type { TaskIdentity } from "@kabane/core";
 import { z } from "zod";
 import { choiceLabel, matchChoice } from "./answer";
 
@@ -109,7 +110,12 @@ export type AnswerInput = z.input<typeof AnswerSchema>;
 
 export type QuestionStatus = "open" | "answered" | "withdrawn";
 /** A question as every surface sees it, CLI JSON included: camelCase, with its issue's handle and heading. */
-export type QuestionView = {
+export type QuestionView = Omit<
+	TaskIdentity,
+	"id" | "createdAt" | "updatedAt"
+> & {
+	/** Complete parent identity; the top-level id and timestamps belong to the question. */
+	parent: TaskIdentity;
 	id: string;
 	taskId: string;
 	status: QuestionStatus;
@@ -128,8 +134,4 @@ export type QuestionView = {
 	/** `JCAB-12:1`: the issue's short id and the question's ordinal on it. */
 	handle: string;
 	ordinal: number;
-	title: string;
-	priority: string;
-	state: string;
-	shortId?: string;
 };

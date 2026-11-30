@@ -3,7 +3,21 @@ import { formatDecisionBody } from "./body";
 import { questionMarkdown, questionsMarkdown } from "./markdown";
 import type { QuestionView } from "./schema";
 
+const parent = {
+	id: "task",
+	shortId: "JCAB-1",
+	title: "Task\n## ISSUE title",
+	kind: "issue",
+	priority: "normal",
+	state: "waiting",
+	assignee: undefined,
+	scopeUri: undefined,
+	createdAt: "now",
+	updatedAt: "now",
+} as const;
 const row: QuestionView = {
+	...parent,
+	parent,
 	id: "question",
 	taskId: "task",
 	status: "open",

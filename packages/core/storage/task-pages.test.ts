@@ -77,8 +77,14 @@ describe("concise task pages", () => {
 			);
 			expect(max.ok).toBe(true);
 			if (max.ok) {
-				expect(max.value.items).toHaveLength(Math.min(count, 100));
-				expect(max.value.hasMore).toBe(count > 100);
+				expect(max.value.items.length).toBeLessThanOrEqual(
+					Math.min(count, 100),
+				);
+				expect(max.value.items.map((item) => item.id)).toEqual(
+					seen.slice(0, max.value.items.length),
+				);
+				expect(serializedBytes(max.value)).toBeLessThanOrEqual(QUEUE_BYTES);
+				expect(max.value.hasMore).toBe(count > max.value.items.length);
 			}
 		});
 	it("shrinks pages at escaped-byte boundaries without skipping the rejected next row", async () => {

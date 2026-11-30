@@ -603,12 +603,10 @@ const list = async (
 			harness.ok ? Harness.describe(harness.value) : harness.error.message,
 		]);
 		json.push({
-			id: task.id,
-			shortId: shortOf(task),
-			title: task.title,
-			scope: task.scopeUri,
-			state: active,
 			...job,
+			...task,
+			jobCreatedAt: job.createdAt,
+			status: active,
 			...(harness.ok ? { starts: harness.value } : {}),
 			...(latest ? { latestRun: { id: latest.id, state: latest.state } } : {}),
 		});
@@ -680,10 +678,10 @@ const show = async (
 	return d.host.outcome.success(
 		{
 			job: {
-				id: task.id,
-				title: task.title,
-				request: task.description,
 				...job,
+				...task,
+				jobCreatedAt: job.createdAt,
+				request: task.description,
 				...(harness.ok ? { starts: harness.value } : {}),
 			},
 			runs: recent,

@@ -2,9 +2,10 @@ import { afterEach, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Planner, type Result } from "@kabane/core";
+import { Planner, taskIdentity, type Result } from "@kabane/core";
 import type { Outcome } from "@kabane/extension";
 import { type QuestionView, Questions } from "@kabane/questions";
+import { Registry } from "@kabane/registry";
 import { run } from "../main";
 
 const unwrap = <T>(result: Result<T>): T => {
@@ -59,4 +60,76 @@ it("kabane done withdraws the issue's open questions, and reopening leaves them 
 	expect(page(all).items.map((q) => [q.status, q.reasoning])).toEqual([
 		["withdrawn", "issue closed"],
 	]);
+});
+
+it("lists questions across scopes with the same parent identity as concise list", async () => {
+	const { home, kabane } = await device();
+	for (const scopeUri of ["scope-one", "scope-two"]) {
+		unwrap(
+			await Registry.publish(home, scopeUri, {
+				name: "signal",
+				label: "Signal",
+			}),
+		);
+		unwrap(
+			await Planner.addTask(home, {
+				title: "Signal " + scopeUri,
+				kind: "signal",
+				scopeUri,
+			}),
+		);
+		const issue = unwrap(
+			await Planner.addTask(home, {
+				title: "Review " + scopeUri,
+				kind: "issue",
+				scopeUri,
+				assignee: "codex",
+			}),
+		);
+		unwrap(
+			await Questions.ask(home, {
+				id: issue.id,
+				questions: [{ question: "Proceed?" }],
+			}),
+		);
+	}
+	const questions = page(await kabane(["questions", "--json"]));
+	expect(questions.hasMore).toBe(false);
+	expect(questions.items.map((q) => q.scopeUri).sort()).toEqual([
+		"kabane://scope/scope-one",
+		"kabane://scope/scope-two",
+	]);
+	for (const q of questions.items) {
+		const parent = unwrap(await Planner.getTask(home, q.taskId));
+		if (!parent) throw new Error("Parent missing");
+		expect(q.parent).toEqual(taskIdentity(parent));
+		expect(q.kind).toBe(parent.kind);
+		expect(q.assignee).toBe(parent.assignee);
+		expect(q.id).not.toBe(parent.id);
+	}
+	const signals = await kabane([
+		"list",
+		"--kind",
+		"signal",
+		"--all",
+		"--format",
+		"concise",
+		"--json",
+	]);
+	expect(signals.json).toMatchObject({
+		items: expect.arrayContaining(
+			questions.items.map((q) =>
+				expect.objectContaining({
+					scopeUri: q.scopeUri,
+					kind: "signal",
+					createdAt: expect.any(String),
+					updatedAt: expect.any(String),
+				}),
+			),
+		),
+	});
+	const listed = await kabane(["list", "--format", "concise", "--json"]);
+	expect(listed.json).toMatchObject({
+		items: expect.arrayContaining(questions.items.map((q) => q.parent)),
+	});
 });

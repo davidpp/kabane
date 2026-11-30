@@ -25,6 +25,21 @@ const preview = (text: string, cap: number): string => {
 	return out;
 };
 
+/** Exact generic thread identity, independent of the thread's kind. */
+export const taskIdentity = (task: Task) => ({
+	id: task.id,
+	shortId: task.shortId,
+	title: task.title,
+	state: task.state,
+	kind: task.kind,
+	priority: task.priority,
+	assignee: task.assignee,
+	scopeUri: task.scopeUri,
+	createdAt: task.createdAt,
+	updatedAt: task.updatedAt,
+});
+export type TaskIdentity = ReturnType<typeof taskIdentity>;
+
 const summary = (task: Task, cap = 256) => {
 	const fields = {
 		title: task.title,
@@ -49,12 +64,9 @@ const summary = (task: Task, cap = 256) => {
 	}))
 		if (value !== fields[key as keyof typeof fields]) truncatedFields.push(key);
 	return {
-		id: task.id,
-		shortId: task.shortId,
+		...taskIdentity(task),
 		title,
-		state: task.state,
 		kind,
-		priority: task.priority,
 		assignee,
 		scopeUri,
 		...(truncatedFields.length ? { truncatedFields } : {}),

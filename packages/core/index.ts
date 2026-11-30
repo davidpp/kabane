@@ -64,6 +64,8 @@ export {
 export { type TracedOptions, traced } from "./observability";
 export {
 	ResponseFormatSchema,
+	taskIdentity,
+	type TaskIdentity,
 	taskReceipt,
 	serializedBytes,
 } from "./task-output";
@@ -136,3 +138,5 @@ export {
 	CustomAttributeKeySchema,
 	setCustomAttribute,
 } from "./storage/custom-attribute";
+
+export { rowToTask } from "./storage/helpers";

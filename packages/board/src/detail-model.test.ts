@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { taskIdentity } from "@kabane/core";
 import type {
 	EntryKind,
 	Task,
@@ -909,6 +910,8 @@ describe("what changed between two reads", () => {
 		id: string,
 		status: "open" | "answered",
 	): BoardData.DetailRecords["questions"][number] => ({
+		...taskIdentity(task({ id: "t1" })),
+		parent: taskIdentity(task({ id: "t1" })),
 		id,
 		taskId: "t1",
 		status,

@@ -1,6 +1,6 @@
 ---
 name: kabane
-description: Base kabane's own how-to. Use it to decide how to record work in kabane (a request, a finding, a design discussion, a plan two agents share) as a thread, an entry, an attribute or a ref, and what a retry does; to link a kabane task to a Linear or GitHub issue in either direction; to answer a "how do I…" about kabane's commands or settings; to change a kabane setting or enable an installed extension; and to check with kabane doctor that what kabane wrote is current and act on its findings.
+description: Base kabane's own how-to. Use it to decide how to record work in kabane (a request, a signal, a design discussion, a plan two agents share) as a thread, an entry, an attribute or a ref, and what a retry does; to link a kabane task to a Linear or GitHub issue in either direction; to answer a "how do I…" about kabane's commands or settings; to change a kabane setting or enable an installed extension; and to check with kabane doctor that what kabane wrote is current and act on its findings.
 ---
 
 # kabane

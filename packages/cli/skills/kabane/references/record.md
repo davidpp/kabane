@@ -7,14 +7,14 @@ it.
 | Shape | What it is | Ask yourself | Retry or a second device |
 |---|---|---|---|
 | Thread | Something that can be owned, discussed and finished: a request, a bug, a design question, a job, a signal. It has a kind that says what it is, a title, a body, a scope, a parent, and may have a state and an assignee. | Will someone pick this up, or will people talk about it, on its own? | A new thread each time, unless it was filed with a key |
-| Entry | Something that happened or was said, by an author at a time: a comment, a finding, a decision, a question and its answer, a handoff, a work log line. Never edited. | Is it a fact about a moment that should stay as it was said? | A new entry each time |
+| Entry | Something that happened or was said, by an author at a time: a comment, an observation, a decision, a question and its answer, a handoff, a work log line. Never edited. | Is it a fact about a moment that should stay as it was said? | A new entry each time |
 | Attribute | A current fact about a thread with one value per key: priority, due date, tags, and the classifications its scope declares. It changes. | Should a reader see only the latest value? | The last write wins; the same value twice is one row |
 | Ref | A URI the thread keeps pointing at, with a kind: what it reads, what it maintains, its twin in GitHub or Linear, another thread. | Is it a pointer someone will follow, not text to keep? | One row, never a duplicate, but adding it again rewrites that row: see the table below for what each kind of ref keys on |
 
 Two rules settle most cases:
 
-- **Work is a thread, what happened on it is an entry.** A finding that changes the work in front
-  of you is an entry on that thread. A finding that is its own work is a new thread, linked back.
+- **Work is a thread, what happened on it is an entry.** An observation that changes the work in front
+  of you is an entry on that thread. An observation that is its own work is a new thread, linked back.
 - **Store the pointer, not the content.** A Slack message, a PR, a design file and a transcript
   stay where they are, behind a ref or a logged URI. The thread's body says what matters about
   them in your own words.
@@ -31,7 +31,7 @@ Two rules settle most cases:
 | See who holds a claim | the result of a claiming edit only | `{{kabane}} wait state <id> in_progress waiting --timeout 1s` prints `claimedBy` | |
 | Read a scope's declared attributes and their choices | `kabane_registry` (`scopeUri`) | `{{kabane}} registry list --scope <s>` | |
 | Set or clear a declared attribute | `kabane_attributeSet` (`id`, `key`, `value` or `null`) | `{{kabane}} registry set <id> <key> <value>`, `registry clear <id> <key>` | The last write wins |
-| Comment, or record a finding, decision or review | `kabane_comment` with `kind` | `{{kabane}} comment <id> "…" --kind <kind>` | Duplicates |
+| Comment, or record an observation, decision or review | `kabane_comment` with `kind` | `{{kabane}} comment <id> "…" --kind <kind>` | Duplicates |
 | Record work done (commits, PRs, branches, files) | `kabane_log` | `{{kabane}} log` | Duplicates: each call is one occurrence |
 | Ask the human a decision | `kabane_ask` | none | Duplicates the question |
 | Answer or withdraw a question | `kabane_answer` | `{{kabane}} answer` | |
@@ -42,7 +42,7 @@ Two rules settle most cases:
 | Wait for an answer, a state, blockers done, or something addressed to an actor | none | `{{kabane}} wait answered\|state\|ready\|addressed` | Returns at once if already true |
 | Read the whole brief | `kabane_context` | `{{kabane}} context <id> --format concise` | |
 
-An entry kind is a free string. The shipped ones are `outcome.finding`, `outcome.decision`,
+An entry kind is a free string. The shipped ones are `outcome.decision`,
 `outcome.verification` and `outcome.summary`, which the brief shows in its Discussion, and
 `handoff`, which it shows under the description. Prefer those over a kind of your own, so the
 next reader's tools recognise them.
@@ -55,7 +55,7 @@ gives them one. File with a kind the scope lists rather than one of your own.
 Not exposed in 2.0.0-beta.0, so do not try to reach them through another call:
 
 - An attribute under a key the scope has not declared. A key is declared once per scope with
-  `kabane_registryPublish`; where none fits, use a tag (`request`, `finding`, `idea`), and
+  `kabane_registryPublish`; where none fits, use a tag (`request`, `signal`, `idea`), and
   remember `tags` is one list that an edit replaces whole, so read it first and write it back
   with yours added.
 - Addressing an entry to an actor of your choosing, or replying to one entry. Only `kabane_ask`
@@ -84,30 +84,30 @@ Ana at Acme asks in Slack for the SSO audit log as a CSV.
    to make goes to the human with `kabane_ask` (the human relays it), never into the
    description.
 
-The tag is what tells a request from a finding later: `kabane_list` with tag `request`. A request
+The tag is what identifies a request later: `kabane_list` with tag `request`. A request
 is a hard ask and stays open until it is done or cancelled.
 
-## An unsolicited finding
+## An unsolicited signal
 
 While working on the CSV export, you notice that a sync test times out on CI three runs in ten.
 
 - If it blocks or changes the export, it is **an entry** on the export's thread:
-  `kabane_comment` with kind `outcome.finding` and where you saw it.
+  `kabane_comment` with the evidence and where you saw it.
 - If it is separate work, it is **a new thread**, since nobody asked for it: `kabane_add` with
   no assignee. Read `kabane_threadKinds` and `kabane_registry` for its scope first. When the
   scope offers a kind for it (a `signal`, say), file it as that kind, which leaves it with no
   state, and set what sort it is with `kabane_attributeSet` when the scope declares that
-  (`classification` `finding`). Otherwise it is an `issue` in `inbox` with tag `finding`. Put
+  (for example, `classification` `observation`). Otherwise it is an `issue` in `inbox` with tag `signal`. Put
   the evidence in a first
-  `outcome.finding` entry on it, and `kabane_link` it `related` to the export so either reader
+  comment on it, and `kabane_link` it `related` to the export so either reader
   can get from one to the other. Do not fix it unasked.
 
-An idea is the third case: a thread filed like a finding, of the kind the scope offers and with
+An idea is the third case: a thread filed like a signal, of the kind the scope offers and with
 its declared classification set to `idea` (otherwise tagged `idea`), because nobody asked for
 it, but it grows instead of going stale. Research on it goes in child threads, and the idea
-gains one entry with each conclusion. A finding can go stale and an idea can be dropped when
+gains one entry with each conclusion. A signal can go stale and an idea can be dropped when
 nobody acts on it; a request cannot. Kabane closes nothing on its own: a job or a person cancels
-old findings and ideas with an entry saying why.
+old signals and ideas with an entry saying why.
 
 ## A design discussion
 
