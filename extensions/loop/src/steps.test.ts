@@ -349,7 +349,7 @@ describe("RunSteps", () => {
 			(s) => s.name === "triage",
 		);
 		expect(triage && row(triage)).toBe(
-			"done triage · review sized large: 1205 lines in 57 files · 2 review sessions",
+			"done triage · sized large · 2 review sessions",
 		);
 	});
 

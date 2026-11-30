@@ -547,35 +547,28 @@ describe("Runner review triage", () => {
 		);
 	});
 
+	const redPass = (exit: number | null) => ({
+		at: "2026-11-14T00:00:00.000Z",
+		taskId: "K-2",
+		results: [
+			{ name: "ok", command: "false", ok: false, exit, ms: 1, tail: "" },
+		],
+		ok: false,
+		tree: "red",
+	});
+
 	it("triages a small change whose gates went red during the run, sized medium", async () => {
-		const run = await start(
-			{},
-			{
-				gateRuns: [
-					{
-						at: "2026-11-14T00:00:00.000Z",
-						taskId: "K-2",
-						results: [
-							{
-								name: "ok",
-								command: "false",
-								ok: false,
-								exit: 1,
-								ms: 1,
-								tail: "",
-							},
-						],
-						ok: false,
-						tree: "red",
-					},
-				],
-			},
-		);
+		const run = await start({}, { gateRuns: [redPass(1)] });
 		expect(run.reviewSize).toEqual({
 			size: "medium",
 			reasons: ["2 lines in 1 file", "raised from small: a gate went red"],
 		});
 		expect(run.claims[0]?.lane).toBe("triage");
+	});
+
+	it("does not count a gate a stop killed as red: it says nothing about the work", async () => {
+		const run = await start({}, { gateRuns: [redPass(null)] });
+		expect(run.reviewSize?.size).toBe("small");
 	});
 
 	it("counts a skipped lens as reviewed: it gets no session", async () => {

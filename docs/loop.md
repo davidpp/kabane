@@ -414,14 +414,15 @@ are its sync or migration code, so no path is risky until you name one:
 kabane config set loop.review.risky 'packages/core/sync/**,migrations/**'
 ```
 
-The size and what decided it are the first `review` line on the trace, and in `kabane loop
-status <runId>` on the triage step:
+The size and what decided it are the first `review` line on the trace and a line of `kabane
+loop status <runId>`; the board's triage step shows the size alone:
 
 ```text
 review sized small: 36 lines in 1 file
 ```
 
-When git cannot read the diff, the run reviews as an unsized one: triage with every tier.
+When git cannot read the diff, no size is recorded and no triage starts: every lens reviews
+in a session of its own, as below.
 
 For a medium or large change, one short session reads what the run changed
 (`git diff --stat` from the commit its worktree was made from, plus files new to git),

@@ -253,7 +253,8 @@ export namespace RunSteps {
 		const plan = run.review;
 		const result = plan
 			? [
-					...(run.reviewSize ? [Review.sizeLine(run.reviewSize)] : []),
+					// The size alone: its reasons are long, and `loop status` and the trace carry them.
+					...(run.reviewSize ? [`sized ${run.reviewSize.size}`] : []),
 					plural(plan.groups.length, "review session"),
 					...(plan.skipped.length > 0
 						? [`${plural(plan.skipped.length, "lens", "lenses")} skipped`]

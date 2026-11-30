@@ -1389,7 +1389,10 @@ export namespace Claims {
 				continued:
 					ctx.run.continuationsUsed > 0 ||
 					ctx.run.claims.some((c) => c.continuations > 0),
-				red: ctx.run.gateRuns.some((r) => !r.ok),
+				// A gate a stop killed has no exit and says nothing about the work.
+				red: ctx.run.gateRuns.some((r) =>
+					r.results.some((g) => !g.ok && g.exit !== null),
+				),
 			},
 			ctx.run.config.review.risky,
 		);
