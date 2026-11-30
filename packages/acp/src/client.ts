@@ -708,8 +708,8 @@ export namespace AcpClient {
 			? ok({
 					session: started.value,
 					resumed: false,
-					// The harness's refusal, not the stderr `withStderr` puts above it.
-					why: resumed.error.message.split("\n").at(-1) ?? "",
+					// The harness's refusal, before the adapter stderr.
+					why: resumed.error.message.split("\n")[0] ?? "",
 				})
 			: started;
 	};
@@ -1482,7 +1482,11 @@ export namespace AcpClient {
 	};
 
 	const withStderr = (error: unknown, connection: Connection): Error =>
-		assembleFailure(toError(error), connection.stderr(), []);
+		new Error(
+			[toError(error).message, ...meaningfulStderr(connection.stderr())].join(
+				"\n",
+			),
+		);
 
 	// How long a failed start waits to learn whether the process is gone. Its exit also means
 	// stderr has reached EOF, so waiting here is what makes the harness's own words complete.
