@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import "@kabane/core/testing";
 import {
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
@@ -544,6 +545,32 @@ describe("Runner review triage", () => {
 		]);
 		expect(trace("warning")).toContain(
 			"triage asked for tier frontier, which is withheld from a medium change: functional+quality runs on the run's model",
+		);
+	});
+
+	// git quotes and escapes a non-ASCII path in its line output; a quoted one would match no glob.
+	it("sizes a change to a risky non-ASCII path large, tracked or new to git", async () => {
+		mkdirSync(join(home, "migrations"));
+		writeFileSync(join(home, "migrations", "é.sql"), "select 1;\n");
+		GitFixture.run(home, ["add", "-f", "migrations/é.sql"]);
+		const run = await start({ review: { risky: ["migrations/**"] } });
+		expect(run.reviewSize?.reasons).toEqual([
+			"3 lines in 2 files",
+			"migrations/é.sql matches migrations/** (loop.review.risky)",
+		]);
+	});
+
+	it("sizes an untracked risky non-ASCII path large", async () => {
+		mkdirSync(join(home, "migrations"));
+		writeFileSync(join(home, "migrations", "ü.sql"), "select 1;\n");
+		writeFileSync(
+			join(home, ".gitignore"),
+			"*\n!code.txt\n!.gitignore\n!migrations/\n!migrations/*\n",
+		);
+		const run = await start({ review: { risky: ["migrations/**"] } });
+		expect(run.reviewSize?.size).toBe("large");
+		expect(run.reviewSize?.reasons.at(-1)).toBe(
+			"migrations/ü.sql matches migrations/** (loop.review.risky)",
 		);
 	});
 

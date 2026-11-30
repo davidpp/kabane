@@ -1347,8 +1347,10 @@ export namespace Claims {
 		const reads = [
 			["diff", "--stat", "--no-color", base],
 			["diff", "--numstat", base],
-			["diff", "--name-only", "--no-renames", base],
-			["ls-files", "--others", "--exclude-standard"],
+			// NUL-delimited: git quotes and escapes a path with non-ASCII bytes in its line form, and
+			// a quoted path matches no `loop.review.risky` glob.
+			["diff", "--name-only", "--no-renames", "-z", base],
+			["ls-files", "--others", "--exclude-standard", "-z"],
 		];
 		const run = ctx.deps.git ?? Worktree.git;
 		const dir = RunStore.sessionDir(ctx.run);
@@ -1361,11 +1363,13 @@ export namespace Claims {
 						`\`git ${reads[i]?.join(" ")}\` failed: ${read.error.message}`,
 					),
 				);
-			texts.push(read.value.trim());
+			texts.push(read.value);
 		}
 		const [stat = "", numstat = "", names = "", untracked = ""] = texts;
-		const list = (text: string) => text.split("\n").filter((f) => f !== "");
-		return ok(Review.diff(base, stat, numstat, list(names), list(untracked)));
+		const list = (text: string) => text.split("\0").filter((f) => f !== "");
+		return ok(
+			Review.diff(base, stat.trim(), numstat, list(names), list(untracked)),
+		);
 	};
 
 	/**
