@@ -401,7 +401,7 @@ change touches from the commit its worktree was made from:
 
 | Size | When | Review |
 | --- | --- | --- |
-| `small` | fewer than 150 lines, in 15 files or fewer | No triage: every lens reviews in one session on the run's model. |
+| `small` | fewer than 150 lines, in 15 files or fewer | No triage: every lens reviews in one session on the run's model, and a lens whose `applies` names nothing the diff touches stands down there unless it is `always`. The recheck after the fixer is one session too. |
 | `medium` | fewer than 400 lines | Triage, which is not offered the `frontier` tier. |
 | `large` | 400 lines or more | Triage, with every tier. |
 

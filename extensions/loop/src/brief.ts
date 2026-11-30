@@ -474,9 +474,9 @@ export namespace Brief {
 		tree: Tree;
 		runId: string;
 		parent: Task;
-		lens: string;
-		prompt: string;
-		/** The findings this lens filed that the fixer closed. */
+		/** One lens, or a small change's every lens in one session. */
+		lenses: readonly LensPrompt[];
+		/** The findings these lenses filed that the fixer closed. */
 		findings: readonly Task[];
 		/** The commit the fixer started from, and `git diff` from it to the tree as it is now. */
 		base: string;
@@ -517,24 +517,39 @@ export namespace Brief {
 	};
 
 	/**
-	 * A lens's recheck of the fixer's diff: what it confirms or reopens and what it may file, the
-	 * review it takes over, the diff, the lens itself, then the parent's own brief.
+	 * A recheck of the fixer's diff, through one lens or a small change's every lens: what it
+	 * confirms or reopens and what it may file, the review it takes over, the diff, the lens or
+	 * each lens, then the parent's own brief.
 	 */
 	export const recheck = (subject: Recheck, assembled: string): string => {
-		const { runId, parent, lens, findings, gates, passed, interrupted, tree } =
-			subject;
+		const {
+			runId,
+			parent,
+			lenses,
+			findings,
+			gates,
+			passed,
+			interrupted,
+			tree,
+		} = subject;
+		const names = lenses.map((l) => l.name);
+		const [only] = names;
+		const one = names.length === 1 && only !== undefined;
+		const tagged = one
+			? `tags ["finding", "<severity>", "${only}"]`
+			: `tags ["finding", "<severity>", "<lens>"] where lens is the one of ${listing(ticked(names))} whose definitions it meets`;
 		return [
 			[
-				`You are the \`${lens}\` verifier of kabane loop run ${runId} on ${label(parent)} ("${parent.title}"), rechecking the fixer. You reviewed the work earlier and filed findings; one fixer session has since worked them, and closed these of yours:`,
+				`You are the ${listing(ticked(names))} verifier of kabane loop run ${runId} on ${label(parent)} ("${parent.title}"), rechecking the fixer. You reviewed the work earlier and filed findings; one fixer session has since worked them, and closed these of yours:`,
 				findings.map(listed).join("\n"),
 				working(tree, undefined, false, true),
-				`${checked(gates, passed)} Review only the fixer's diff below, through the lens that follows it. Do not change files and do not fix anything: no fixer runs after you, so what you reopen or file is left for a human.`,
-				`${SERVER} For each finding above, read it with kabane_context and check the diff against it. When the diff fixes it, leave it closed. When it does not, or only in part, reopen it with kabane_edit (state "next") and say with kabane_comment on it what is still wrong. File a new finding only for something the diff broke, as the lens defines findings: kabane_add with kind "issue", state "next", parentTaskId "${label(parent)}", tags ["finding", "<severity>", "${lens}"], after checking kabane_list for one already filed.`,
+				`${checked(gates, passed)} Review only the fixer's diff below, through ${one ? "the lens that follows it" : "the lenses that follow it, each finding through the lens it is tagged with"}. Do not change files and do not fix anything: no fixer runs after you, so what you reopen or file is left for a human.`,
+				`${SERVER} For each finding above, read it with kabane_context and check the diff against it. When the diff fixes it, leave it closed. When it does not, or only in part, reopen it with kabane_edit (state "next") and say with kabane_comment on it what is still wrong. File a new finding only for something the diff broke, as the lens defines findings: kabane_add with kind "issue", state "next", parentTaskId "${label(parent)}", ${tagged}, after checking kabane_list for one already filed.`,
 				"When you are done, end your turn with one line: how many findings you confirmed, reopened and filed.",
 			].join("\n\n"),
 			...(interrupted ? [takeover(interrupted)] : []),
 			shownDiff(subject),
-			subject.prompt.trim(),
+			...prompts(lenses),
 			assembled,
 		].join("\n\n---\n\n");
 	};

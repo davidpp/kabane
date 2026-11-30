@@ -490,7 +490,8 @@ export namespace Runner {
 	};
 
 	// Each lens due a recheck takes a free slot, as its review did, and none while paused: against
-	// the findings it rechecks (`Lenses.rechecking`), from the commit the fixer started on.
+	// the findings it rechecks (`Lenses.rechecking`), from the commit the fixer started on. A small
+	// change reviewed in one session rechecks in one too, every lens due together.
 	const startRechecks = async (
 		ctx: Ctx,
 		plan: LoopPlan.Plan,
@@ -498,17 +499,22 @@ export namespace Runner {
 	): Promise<Exit | undefined> => {
 		if (ctx.run.steering.paused) return undefined;
 		const base = Lenses.fixerBase(ctx.run.claims);
+		if (base === undefined) return undefined;
 		const closed = Lenses.rechecking(ctx.run.config, ctx.run.claims, plan);
+		const due = pending.filter((name) => closed.has(name));
+		const groups =
+			ctx.run.reviewSize?.size === "small" && due.length > 0
+				? [due]
+				: due.map((name) => [name]);
 		const slots = Budget.slots(RunStore.concurrency(ctx.run), ctx.live.size);
-		for (const name of pending.slice(0, slots)) {
-			const findings = closed.get(name);
-			if (base === undefined || findings === undefined) continue;
-			const started = await Claims.recheck(ctx, name, findings, base, plan);
+		for (const names of groups.slice(0, slots)) {
+			const findings = names.flatMap((name) => closed.get(name) ?? []);
+			const started = await Claims.recheck(ctx, names, findings, base, plan);
 			if (!started.ok)
 				return {
 					status: "stopped",
 					reason: "recheck-failed",
-					detail: `${name}: ${started.error.message}`,
+					detail: `${names.join("+")}: ${started.error.message}`,
 				};
 		}
 		return undefined;

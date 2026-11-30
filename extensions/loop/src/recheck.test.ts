@@ -19,6 +19,7 @@ import { GitFixture } from "@kabane/core/git-fixture";
 import { LoopConfig } from "./config";
 import { Lenses } from "./lenses";
 import { LoopPlan } from "./plan";
+import { Review } from "./review";
 import { Runner } from "./runner";
 import { Steering } from "./steering";
 import { RunStore } from "./store";
@@ -202,6 +203,81 @@ const findings = async (parent: Task) => ({
 });
 
 describe("Runner recheck", () => {
+	// A small change reviewed every lens in one session (`Review.size`): its recheck is one too.
+	it("rechecks a small change in one session through every lens due, each finding under its own lens", async () => {
+		const parent = await add({ title: "parent" });
+		await add({ title: "subtask", parentTaskId: parent.id, state: "done" });
+		const { broken, edge, nit } = await findings(parent);
+		writeFileSync(join(home, `${label(nit)}.reopen`), "");
+		const group = claim({
+			lane: "functional+quality-lens",
+			lenses: ["functional", "quality"],
+			...ENDED,
+		});
+		createRun(
+			parent,
+			{
+				claims: [group],
+				review: Review.together(["functional", "quality"]),
+				reviewSize: { size: "small", reasons: ["2 lines in 1 file"] },
+			},
+			{ lenses: ["functional", "quality"] },
+		);
+
+		const ended = await run();
+
+		expect(ended.claims.map((c) => [c.lane, c.recheck, c.outcome])).toEqual([
+			["functional+quality-lens", undefined, "done"],
+			["fixer", undefined, "done"],
+			["functional+quality-recheck", ["functional", "quality"], "done"],
+		]);
+		const [prompt, ...more] = prompts("recheck.prompts");
+		expect(more).toEqual([]);
+		for (const f of [broken, edge, nit]) expect(prompt).toContain(label(f));
+		expect(prompt).toContain("# Lens `functional`");
+		expect(prompt).toContain("# Lens `quality`");
+		expect(await state(nit)).toBe("next");
+		// The run reads each lens's recheck off the one claim.
+		expect(
+			Lenses.rechecking(ended.config, ended.claims, {
+				nodes: [broken, edge, nit].map((t) => LoopPlan.node(t, [])),
+			}),
+		).toEqual(
+			new Map([
+				[
+					"functional",
+					[broken, edge].map((t) => expect.objectContaining({ id: t.id })),
+				],
+				["quality", [expect.objectContaining({ id: nit.id })]],
+			]),
+		);
+	});
+
+	it("keeps a recheck per lens on a run that is not small", async () => {
+		const parent = await add({ title: "parent" });
+		await add({ title: "subtask", parentTaskId: parent.id, state: "done" });
+		await findings(parent);
+		createRun(
+			parent,
+			{
+				claims: [
+					claim({
+						lane: "functional+quality-lens",
+						lenses: ["functional", "quality"],
+						...ENDED,
+					}),
+				],
+				reviewSize: { size: "large", reasons: ["900 lines in 9 files"] },
+			},
+			{ lenses: ["functional", "quality"] },
+		);
+		const ended = await run();
+		expect(ended.claims.flatMap((c) => (c.recheck ? [c.lane] : []))).toEqual([
+			"functional-recheck",
+			"quality-recheck",
+		]);
+	});
+
 	it("after the fixer, the lens whose findings it closed rechecks its diff and reopens one, with no second fixer", async () => {
 		const parent = await add({ title: "parent" });
 		await add({ title: "subtask", parentTaskId: parent.id, state: "done" });
@@ -219,7 +295,7 @@ describe("Runner recheck", () => {
 		expect(ended.claims.map((c) => [c.lane, c.recheck, c.outcome])).toEqual([
 			["functional-lens", undefined, "done"],
 			["fixer", undefined, "done"],
-			["functional-recheck", "functional", "done"],
+			["functional-recheck", ["functional"], "done"],
 		]);
 		const fixer = ended.claims.find((c) => c.fixer === true);
 		expect(fixer?.head).toBe(first);
@@ -356,7 +432,7 @@ describe("Runner recheck", () => {
 				claim({
 					lane: "functional-recheck",
 					taskId: parent.id,
-					recheck: "functional",
+					recheck: ["functional"],
 				}),
 			],
 		});
@@ -412,7 +488,7 @@ describe("Runner recheck", () => {
 					claim({
 						lane: "functional-recheck",
 						taskId: parent.id,
-						recheck: "functional",
+						recheck: ["functional"],
 						findings: [broken.id, edge.id],
 						tree: before,
 					}),
@@ -468,7 +544,7 @@ describe("Runner recheck", () => {
 				claim({
 					lane: "functional-recheck",
 					taskId: parent.id,
-					recheck: "functional",
+					recheck: ["functional"],
 					findings: [broken.id, edge.id],
 				}),
 			],
@@ -530,10 +606,10 @@ describe("Lenses.rechecks", () => {
 		).toEqual([]);
 		const rechecked = due([
 			fixer({ head: first, ...ENDED }),
-			claim({ lane: "functional-recheck", recheck: "functional", ...ENDED }),
+			claim({ lane: "functional-recheck", recheck: ["functional"], ...ENDED }),
 			claim({
 				lane: "quality-recheck",
-				recheck: "quality",
+				recheck: ["quality"],
 				endedAt: ENDED.endedAt,
 				outcome: "incomplete",
 			}),

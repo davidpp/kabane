@@ -431,7 +431,7 @@ export namespace RunSteps {
 			const reopened = given.filter((id) => open.has(id)).length;
 			const filed = findings.filter(
 				(t) =>
-					lensOf(t) === c.recheck &&
+					(c.recheck ?? []).includes(lensOf(t) ?? "") &&
 					t.createdAt >= c.startedAt &&
 					!given.includes(t.id),
 			).length;
@@ -453,8 +453,10 @@ export namespace RunSteps {
 		// Every attempt is listed, for its log; a lens's latest decides where it stands and what it
 		// found, so a retry neither keeps an interrupted attempt's state nor counts twice.
 		const ran = claims.map(toSession);
-		const latest = [...new Map(claims.map((c) => [c.recheck, c])).values()];
-		const claimed = new Set(claims.map((c) => c.recheck));
+		const latest = [
+			...new Map(claims.map((c) => [c.recheck?.join("+"), c])).values(),
+		];
+		const claimed = new Set(claims.flatMap((c) => c.recheck ?? []));
 		const waiting: ActivitySession[] = [...due]
 			.filter(([name]) => !claimed.has(name))
 			.map(([name, tasks]) => ({
@@ -582,15 +584,19 @@ export namespace RunSteps {
 		after: After = {},
 	): ActivityLeft[] => {
 		if (RunStore.isLive(run.status)) return [];
-		const reopenedBy = new Map<string, string>();
+		// A finding a recheck of several lenses was given was rechecked through its own lens.
+		const reopenedBy = new Map<string, string | undefined>();
 		for (const c of run.claims)
 			if (c.recheck !== undefined)
-				for (const id of c.findings ?? []) reopenedBy.set(id, c.recheck);
+				for (const id of c.findings ?? [])
+					reopenedBy.set(id, c.recheck.length === 1 ? c.recheck[0] : undefined);
 		const findings: ActivityLeft[] = (nodes ?? [])
 			.filter((n) => n.finding && !LoopPlan.isClosed(n.task))
 			.map(({ task }) => {
-				const by = reopenedBy.get(task.id);
 				const lens = lensOf(task);
+				const by = reopenedBy.has(task.id)
+					? (reopenedBy.get(task.id) ?? lens ?? "a recheck")
+					: undefined;
 				return {
 					taskId: task.id,
 					...(task.shortId ? { taskShortId: task.shortId } : {}),

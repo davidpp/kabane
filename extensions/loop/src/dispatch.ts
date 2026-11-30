@@ -77,8 +77,7 @@ export namespace Dispatch {
 		| { kind: "fix"; findings: readonly Task[]; gates: readonly string[] }
 		| {
 				kind: "recheck";
-				name: string;
-				prompt: string;
+				lenses: readonly Brief.LensPrompt[];
 				findings: readonly Task[];
 				base: string;
 				diff: string;
@@ -854,7 +853,11 @@ export namespace Dispatch {
 					"review",
 				);
 			case "recheck":
-				return reviewed([work.name], reason, "recheck");
+				return reviewed(
+					work.lenses.map((l) => l.name),
+					reason,
+					"recheck",
+				);
 			// One turn, whose last message is the plan: the claim reads it once the session ends.
 			case "triage":
 				return reason === "end_turn"
@@ -921,8 +924,7 @@ export namespace Dispatch {
 					Brief.recheck(
 						{
 							...subject,
-							lens: work.name,
-							prompt: work.prompt,
+							lenses: work.lenses,
 							findings: work.findings,
 							base: work.base,
 							diff: work.diff,
@@ -969,7 +971,7 @@ export namespace Dispatch {
 			case "fix":
 				return `${harness} fixes ${work.findings.length} finding${work.findings.length === 1 ? "" : "s"} of ${label(task)}`;
 			case "recheck":
-				return `${harness} rechecks the fixer's diff on ${label(task)} through the ${work.name} lens`;
+				return `${harness} rechecks the fixer's diff on ${label(task)} through ${Brief.lensNames(work.lenses.map((l) => l.name))}`;
 			case "triage":
 				return `${harness} triages the review of ${label(task)}`;
 			case "implement":

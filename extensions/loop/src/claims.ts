@@ -174,8 +174,9 @@ export namespace Claims {
 		ctx: Ctx,
 		claim: RunStore.Claim,
 	): Promise<boolean> => {
-		if (claim.recheck === undefined) return false;
-		const tree = ctx.run.claims.find((c) => c.recheck === claim.recheck)?.tree;
+		const names = claim.recheck;
+		if (names === undefined) return false;
+		const tree = ctx.run.claims.find((c) => sameNames(c.recheck, names))?.tree;
 		return tree !== undefined && treeChanged(ctx, tree);
 	};
 
@@ -200,7 +201,7 @@ export namespace Claims {
 			const ended = failed
 				? { outcome: "error" as const, detail: EDITED }
 				: { outcome: "interrupted" as const, detail: exited };
-			if (failed) edited ??= `${claim.recheck}: error: ${EDITED}`;
+			if (failed) edited ??= `${claim.recheck?.join("+")}: error: ${EDITED}`;
 			RunState.patchClaim(ctx, claim.sessionId, {
 				endedAt: ctx.now().toISOString(),
 				...ended,
@@ -593,7 +594,7 @@ export namespace Claims {
 						: {}),
 					...(work.kind === "recheck"
 						? {
-								recheck: work.name,
+								recheck: work.lenses.map((l) => l.name),
 								findings: work.findings.map((f) => f.id),
 							}
 						: {}),
@@ -884,13 +885,18 @@ export namespace Claims {
 
 	// Whether `claim` reviewed through exactly the group `names`, in any order: an earlier attempt at
 	// the same review.
+	const sameNames = (
+		held: readonly string[] | undefined,
+		names: readonly string[],
+	): boolean =>
+		held !== undefined &&
+		held.length === names.length &&
+		names.every((name) => held.includes(name));
+
 	const sameGroup = (
 		claim: RunStore.Claim,
 		names: readonly string[],
-	): boolean =>
-		claim.lenses !== undefined &&
-		claim.lenses.length === names.length &&
-		names.every((name) => claim.lenses?.includes(name));
+	): boolean => sameNames(claim.lenses, names);
 
 	/**
 	 * The latest pass, when it ran every gate green on the tree as it is now: what a review is told
@@ -1017,21 +1023,27 @@ export namespace Claims {
 	};
 
 	/**
-	 * Recheck the fixer's diff through lens `name`, on the run's verifier harness, against
-	 * `findings`, the ones of the lens's the fixer closed, or the ones an interrupted recheck had. The diff runs from `base`, the commit the
+	 * Recheck the fixer's diff through lenses `names`, one or a small change's every lens, in one
+	 * session on the run's verifier harness, against `findings`, the ones of theirs the fixer
+	 * closed, or the ones an interrupted recheck had. The diff runs from `base`, the commit the
 	 * fixer started from, to the tree as it is, so a run that commits nothing still shows it. An
-	 * error when the lens's prompt cannot be read or its session cannot start.
+	 * error when a lens's prompt cannot be read or its session cannot start.
 	 */
 	export const recheck = async (
 		ctx: Ctx,
-		name: string,
+		names: readonly string[],
 		findings: readonly Task[],
 		base: string,
 		plan: LoopPlan.Plan,
 	): Promise<Result<void>> => {
-		const prompt = Lenses.prompt(RunStore.projectRoot(ctx.run), name);
-		if (!prompt.ok) return prompt;
-		const earlier = ctx.run.claims.filter((c) => c.recheck === name);
+		const lenses: Brief.LensPrompt[] = [];
+		for (const name of names) {
+			const prompt = Lenses.prompt(RunStore.projectRoot(ctx.run), name);
+			if (!prompt.ok) return prompt;
+			lenses.push({ name, prompt: prompt.value.text });
+		}
+		const name = names.join("+");
+		const earlier = ctx.run.claims.filter((c) => sameNames(c.recheck, names));
 		const harness = retryHarness(
 			ctx,
 			earlier.at(-1),
@@ -1041,7 +1053,11 @@ export namespace Claims {
 		const lane = `${name}-recheck${attempts > 0 ? `#${attempts + 1}` : ""}`;
 		const sessionId = await open(ctx, plan.parent, harness, lane, false);
 		if (sessionId === undefined)
-			return err(new Error(`the ${name} lens's recheck did not start`));
+			return err(
+				new Error(
+					`${Brief.lensNames(names)}${names.length === 1 ? "'s" : "'"} recheck did not start`,
+				),
+			);
 		const interrupted = await interruption(ctx, earlier.at(-1));
 		// From the lens's first recheck: what an interrupted one edited counts against the next.
 		const tree =
@@ -1057,15 +1073,14 @@ export namespace Claims {
 			sessionId,
 			work: {
 				kind: "recheck",
-				name,
-				prompt: prompt.value.text,
+				lenses,
 				findings,
 				base,
 				diff: await git(ctx, ["diff", "--no-color", "--no-ext-diff", base]),
 				gates: Object.keys(ctx.run.config.gates),
 				...(passed ? { passed } : {}),
 			},
-			summary: `${harness} rechecks the fixer's diff for ${findings.map(label).join(", ")} through the ${name} lens`,
+			summary: `${harness} rechecks the fixer's diff for ${findings.map(label).join(", ")} through ${Brief.lensNames(names)}`,
 		});
 		return ok(undefined);
 	};
