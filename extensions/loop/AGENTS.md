@@ -27,7 +27,9 @@ To drive a whole run with no quota spent, start it with `--scripted` on every sa
 The flag writes `loop.harnesses.<id>` for every harness into the sandbox's global layer, so
 each session launches `packages/acp/scripts/scripted-agent.ts`: an implementer commits one
 file and calls `kabane_done` through the run's MCP server, the triage groups the lenses, and
-a lens files nothing. A sandbox call without the flag takes the setting out again, so a
+a lens files nothing. A fixer closes every finding it is given when the parent's description
+holds `scripted: close findings`, so a recheck follows: file the findings by hand under the
+parent before the run. A sandbox call without the flag takes the setting out again, so a
 `loop start` without it is a real run.
 
 ```bash
