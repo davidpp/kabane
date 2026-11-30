@@ -681,8 +681,9 @@ export const looks: Settings.Looks = {
 		group: "Limits",
 		options: [1, 2, 3, 4, 5, 6],
 	},
-	// Unset, a session's one retry after it got nowhere runs on the harness it failed on.
-	failover: { label: "failover", group: "Agents", none: "same harness" },
+	// Unset, a session's one retry after it got nowhere runs on the harness it failed on: `same`,
+	// short enough for the form's value column at forty.
+	failover: { label: "failover", group: "Agents", none: "same" },
 	// Unset, the lenses run on the implementer's harness.
 	verifier: { label: "verifier", group: "Agents", none: "implementer" },
 	lenses: {
