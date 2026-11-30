@@ -24,12 +24,19 @@ loop's `agent:<name>` tag would use.
 | board | `packages/board/**` | The Compositor (`compositor`) |
 | worker | `packages/worker/**` | The Hubkeeper (`hubkeeper`) |
 | extensions | `extensions/**` | The Pluginwright (`pluginwright`) |
+| extension board ports | the files of an extension that the board renders; in the loop, `extensions/loop/src/{header,steps,activity,dispatcher}.ts` | The Pluginwright, with the Compositor's reading |
 | scripts | `scripts/**` | general-purpose (Builder) |
 | docs | `docs/**`, `README.md`, `packages/*/README.md` | The Chronicler (`chronicler`) |
 | wiki | `wiki/**` | The Chronicler |
 
 Settle an ambiguous owner with a call-site search rather than a guess: the issue that changes the
 callee owns the file.
+
+An extension's board ports are extension code that a person reads on the board, so the glob
+gives them to the Pluginwright and the forty-column failure goes unwatched. For an issue that
+touches one, paste the Pluginwright's few-liner and add to the prompt's reading list
+`packages/board/AGENTS.md` and `packages/board/DESIGN.md`, with the Compositor's failure to
+watch for: a view that fits your terminal and breaks at forty columns.
 
 ## Few-liners
 
