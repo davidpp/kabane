@@ -105,6 +105,29 @@ describe("LoopHeader.state", () => {
 			"⏸ paused · 1 session finishing · p resumes",
 		);
 	});
+
+	it("a run a session failure paused names the harness's words, not the JSON-RPC class", () => {
+		const paused = run({
+			steering: { paused: true, skipped: [], next: [] },
+			exit: {
+				reason: RunStore.SESSION_FAILURE_PAUSE,
+				detail: "Internal error: You've hit your weekly limit",
+			},
+		});
+		expect(LoopHeader.state(paused, null, NOW)).toEqual({
+			text: "⏸ You've hit your weekly limit · p resumes",
+			tone: "accent",
+			bold: true,
+		});
+		// Resumed, the runner clears the exit with the pause; a human pause after it reads as one.
+		expect(
+			LoopHeader.state(
+				run({ steering: { paused: true, skipped: [], next: [] } }),
+				null,
+				NOW,
+			).text,
+		).toStartWith("⏸ paused");
+	});
 });
 
 describe("LoopHeader.state past the subtasks", () => {
@@ -305,6 +328,23 @@ describe("LoopHeader.lines", () => {
 		expect(textOf(LoopHeader.lines(over, left, NOW, 30))[0]).toBe(
 			"KAB-1   ✓ completed · 1 left",
 		);
+	});
+
+	it("cuts a failure's cause to the row and keeps the key that resumes", () => {
+		const paused = run({
+			steering: { paused: true, skipped: [], next: [] },
+			exit: {
+				reason: RunStore.SESSION_FAILURE_PAUSE,
+				detail:
+					"Internal error: You've hit your weekly limit · resets 2pm (America/Toronto)",
+			},
+		});
+		const [narrow] = textOf(LoopHeader.lines(paused, plan, NOW, 38));
+		expect(narrow).toBe("KAB-1  ⏸ You've hit your… · p resumes");
+		expect(narrow?.length).toBeLessThanOrEqual(38);
+		expect(textOf(LoopHeader.lines(paused, plan, NOW, 98))).toEqual([
+			"KAB-1     ⏸ You've hit your weekly limit · resets 2pm (America/Toronto) · p resumes · 2 sessions",
+		]);
 	});
 
 	it("spells the spend in the run's currency", () => {

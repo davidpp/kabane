@@ -10,7 +10,7 @@ import { ok } from "./result";
 // One row: the parent and its title on the left, and on the right the run's state in words, then
 // what it is doing, how many sessions are live, how long it has run and what it has spent. The
 // steps themselves are the card's (`RunSteps`), which the board draws as the map. A narrow row gives
-// up the title first, then the facts from the least needed.
+// up the title first, then the facts from the least needed, then the tail of a failure's cause.
 //
 // The board polls this row and maps its tones onto its own theme.
 
@@ -61,6 +61,29 @@ export namespace LoopHeader {
 		};
 	};
 
+	const RESUMES = " · p resumes";
+
+	// A paused run says what holds it and keeps the key that resumes it. One a session failure
+	// paused says what failed, in the harness's words, the cause giving up its tail to `room`.
+	const paused = (run: RunStore.Run, live: number, room: number): Part => {
+		if (run.exit?.reason !== RunStore.SESSION_FAILURE_PAUSE)
+			return {
+				text: `⏸ paused · ${live} session${live === 1 ? "" : "s"} finishing${RESUMES}`,
+				tone: "accent",
+				bold: true,
+			};
+		const cause = RunSteps.cause(run.exit.detail ?? "session failed");
+		const keep = room - "⏸ ".length - RESUMES.length;
+		return {
+			text:
+				cause.length <= keep
+					? `⏸ ${cause}${RESUMES}`
+					: `⏸ ${cause.slice(0, Math.max(0, keep - 1)).trimEnd()}…${RESUMES}`,
+			tone: "accent",
+			bold: true,
+		};
+	};
+
 	// A running run: a question first, then a pause, a stall, the step under way, what holds it,
 	// and otherwise the step it is on.
 	const running = (
@@ -68,16 +91,12 @@ export namespace LoopHeader {
 		plan: LoopPlan.Plan | null,
 		now: Date,
 		asking: string | undefined,
+		room: number,
 	): Part => {
 		if (asking !== undefined)
 			return { text: `? ${asking} waits on you`, tone: "accent", bold: true };
 		const live = new Set(liveClaims(run).map((claim) => claim.taskId));
-		if (run.steering.paused)
-			return {
-				text: `⏸ paused · ${live.size} session${live.size === 1 ? "" : "s"} finishing · p resumes`,
-				tone: "accent",
-				bold: true,
-			};
+		if (run.steering.paused) return paused(run, live.size, room);
 		const unchanged = run.stall?.unchanged ?? 0;
 		if (unchanged > 0)
 			return {
@@ -105,12 +124,13 @@ export namespace LoopHeader {
 		return busy(RunSteps.current(steps)?.name ?? "running");
 	};
 
-	/** The one fact that matters most right now, with its glyph and tone. */
+	/** The one fact that matters most right now, with its glyph and tone, in `room` columns when it can give up some. */
 	export const state = (
 		run: RunStore.Run,
 		plan: LoopPlan.Plan | null,
 		now: Date,
 		asking?: string,
+		room = Number.POSITIVE_INFINITY,
 	): Part => {
 		switch (run.status) {
 			case "completed":
@@ -130,7 +150,7 @@ export namespace LoopHeader {
 			case "pending":
 				return { text: "○ starting", tone: "muted", bold: true };
 			case "running":
-				return running(run, plan, now, asking);
+				return running(run, plan, now, asking, room);
 		}
 	};
 
@@ -210,8 +230,8 @@ export namespace LoopHeader {
 		width: number,
 		asking?: string,
 	): HeaderPart[][] => {
-		const named = state(run, plan, now, asking);
 		const id = run.parentShortId;
+		const named = state(run, plan, now, asking, width - id.length - 2);
 		const room = Math.max(0, width - id.length - 2 - named.text.length);
 		const rest = fitting(facts(run, plan, now, asking !== undefined), room);
 		const right = named.text.length + rest.length;

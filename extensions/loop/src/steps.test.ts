@@ -446,6 +446,28 @@ describe("RunSteps", () => {
 			"pending land",
 		]);
 	});
+
+	it("a failed session's row is the harness's words: its ✗ already says error", () => {
+		const paused = finished({
+			status: "running",
+			endedAt: undefined,
+			claims: [
+				claim("PROJ-41", "08:36:18", "08:36:19", {
+					taskId: "01P41",
+					shortId: "PROJ-41",
+					outcome: "error",
+					detail: "Internal error: You've hit your weekly limit",
+				}),
+			],
+			gateRuns: [],
+			review: undefined,
+		});
+		const nodes = [LoopPlan.node(task("01P41", "next", [], "08:30:00"), [])];
+		expect(RunSteps.of(paused, nodes, NOW)[0]?.sessions?.[0]).toMatchObject({
+			state: "failed",
+			result: "You've hit your weekly limit",
+		});
+	});
 });
 
 describe("RunSteps after the branch was pruned", () => {
