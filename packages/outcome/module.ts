@@ -3,7 +3,6 @@ import type { KabaneModule } from "@kabane/core";
 /** The session outcomes kept on the issue's timeline. Handoffs have their own module. */
 export const OUTCOME_KINDS = {
 	decision: "outcome.decision",
-	finding: "outcome.finding",
 	verification: "outcome.verification",
 	summary: "outcome.summary",
 } as const;
@@ -17,13 +16,6 @@ export const outcomeModule: KabaneModule = {
 			title: "Decision",
 			template:
 				"The question that was asked, then → and the choice, and who chose.",
-			projection: "discussion",
-		},
-		{
-			name: OUTCOME_KINDS.finding,
-			title: "Finding",
-			template:
-				"What was found and where, with its severity (P1, P2 or P3) when it has one.",
 			projection: "discussion",
 		},
 		{

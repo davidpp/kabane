@@ -70,7 +70,7 @@ session, the check or the title.
 
 ## Change a job
 
-Find it with `kabane job list --all`: its id, state, schedule, next fire, recipe, session, last
+Find it with `kabane job list --all`: its id, status, schedule, next fire, recipe, session, last
 run, title and harness, for every project. When more than one job could be the one the human
 means, ask which, with their ids and titles.
 

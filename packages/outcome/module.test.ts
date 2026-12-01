@@ -21,7 +21,7 @@ afterEach(() => {
 	rmSync(base, { recursive: true, force: true });
 });
 
-it("registers the four outcome kinds with discussion projections", () => {
+it("registers the three outcome kinds with discussion projections", () => {
 	expect(Runtime.modules()).toContain(outcomeModule);
 	for (const kind of Object.values(OUTCOME_KINDS)) {
 		const declared = Runtime.entryKind(kind);
@@ -30,7 +30,6 @@ it("registers the four outcome kinds with discussion projections", () => {
 	}
 	expect(outcomeModule.kinds?.map((kind) => kind.title)).toEqual([
 		"Decision",
-		"Finding",
 		"Verification",
 		"Session summary",
 	]);
@@ -43,10 +42,7 @@ it("writes every outcome to SQLite and keeps each in the brief's Discussion", as
 			kind: "issue",
 		}),
 	);
-	const contents: Record<
-		(typeof OUTCOME_KINDS)[keyof typeof OUTCOME_KINDS],
-		string
-	> = {
+	const contents: Record<string, string> = {
 		"outcome.decision": "Which adapter? → SQLite, chosen by the maintainer.",
 		"outcome.finding":
 			"P2: the read path discarded a failed result in the adapter.",
@@ -55,26 +51,26 @@ it("writes every outcome to SQLite and keeps each in the brief's Discussion", as
 		"outcome.summary":
 			"Recorded the outcomes; migration of old sessions remains.",
 	};
-	for (const kind of Object.values(OUTCOME_KINDS)) {
+	for (const [kind, content] of Object.entries(contents)) {
 		unwrap(
 			await Planner.addEntry(base, {
 				taskId: task.id,
 				kind,
 				author: "kabane://actor/agent/test",
 				authorType: "ai",
-				content: contents[kind],
+				content,
 			}),
 		);
 	}
 	const entries = unwrap(await Planner.getEntries(base, task.id));
 	expect(entries.map((entry) => entry.kind).sort()).toEqual(
-		Object.values(OUTCOME_KINDS).sort(),
+		Object.keys(contents).sort(),
 	);
 	const brief = unwrap(await Planner.assembleContext(base, task.id));
 	const start = brief.indexOf("## Discussion\n\n");
 	expect(start).toBeGreaterThan(-1);
 	const discussion = brief.slice(start);
-	for (const kind of Object.values(OUTCOME_KINDS))
+	for (const kind of Object.keys(contents))
 		expect(discussion).toContain(`(${kind}, ai, `);
 	for (const content of Object.values(contents))
 		expect(discussion).toContain(content);

@@ -360,6 +360,11 @@ edit to the description takes effect at the next fire. It is not a template: `{{
 stays as written, and such a job takes no `--input`. Its runs are listed with `request` as their
 recipe.
 
+In JSON, `job list` and `job show` include the generic thread fields, including
+`scopeUri`, thread `state` and timestamps. Both commands report an active or paused job’s scheduling status
+as `status`. The schedule’s creation time is `jobCreatedAt`. In `job show --json`,
+`request` is the job’s name for the thread’s `description`.
+
 `job list` shows each job's id, whether it is active or paused, its schedule, the next time it
 fires, its recipe (`-` for none), its session mode, the state of its latest run, its title, and
 the harness its next run starts with where that comes from. `pause` sets the job

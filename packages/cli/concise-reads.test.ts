@@ -26,6 +26,8 @@ const summarySchema = z
 		priority: z.string(),
 		assignee: z.string().optional(),
 		scopeUri: z.string().optional(),
+		createdAt: z.iso.datetime(),
+		updatedAt: z.iso.datetime(),
 		truncatedFields: z.array(z.string()).optional(),
 	})
 	.strict();

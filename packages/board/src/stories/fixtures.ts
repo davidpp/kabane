@@ -4,6 +4,7 @@ import type { ChecklistItemView } from "@kabane/checklist";
 import {
 	type LinkType,
 	TASK_STATE_DISPLAY,
+	taskIdentity,
 	type Task,
 	type TaskEntry,
 	type TaskLink,
@@ -265,6 +266,8 @@ export namespace Fixtures {
 		meta: DecisionMeta,
 		over: Partial<QuestionView> = {},
 	): QuestionView => ({
+		...taskIdentity(on),
+		parent: taskIdentity(on),
 		id: `01H00000000000000000000Q${n}0`,
 		taskId: on.id,
 		status: "open",

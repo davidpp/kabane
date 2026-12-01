@@ -107,7 +107,7 @@ An issue has a **timeline** of **entries**. An entry has a **kind**, an author, 
 ## Agent sessions
 
 Core keeps none. What a session leaves about the issue is on the record: its outcomes are
-timeline entries (`outcome.decision`, `outcome.finding`, `outcome.verification` and
+timeline entries (`outcome.decision`, `outcome.verification` and
 `outcome.summary` in `@kabane/outcome`, `handoff` in `@kabane/handoff`), and the session itself is
 a `session:` ref in the issue's work log. Its stream stays with whatever drove it (the loop's own
 store, a harness). The brief keys on that ref: a task whose work log holds one keeps none of its

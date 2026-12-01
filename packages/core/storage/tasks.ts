@@ -821,7 +821,7 @@ export namespace Planner {
 			const selection = selectTaskSearch(searchQuery, opts);
 			if (!selection) return [];
 			const rows = db
-				.query(`SELECT t.* ${selection.sql} LIMIT ?`)
+				.query(`SELECT tasks.* ${selection.sql} LIMIT ?`)
 				.all(...selection.params, opts.limit ?? 20) as Record<
 				string,
 				unknown

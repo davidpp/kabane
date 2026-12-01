@@ -885,6 +885,15 @@ test("job show names the repair of a job item with no schedule, and the repair l
 		id: string;
 	}[];
 	expect(listed).toHaveLength(1);
+	expect(listed[0]).toMatchObject({
+		kind: "job",
+		state: "next",
+		status: "active",
+		scopeUri: expect.any(String),
+		createdAt: expect.any(String),
+		updatedAt: expect.any(String),
+		schedule: "0 9 * * *",
+	});
 	expect(kabane(["job", "show", JSON.parse(added.stdout).shortId]).code).toBe(
 		0,
 	);

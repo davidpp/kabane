@@ -10,6 +10,8 @@ import {
 	Planner,
 	type Result,
 	Runtime,
+	taskIdentityFromRow,
+	TASK_IDENTITY_COLUMNS,
 	scopeClause,
 	type SqlValue,
 	TABLES,
@@ -52,19 +54,16 @@ const statusOf = (kind: string | null): QuestionStatus =>
 			? "withdrawn"
 			: "open";
 
-type AskRow = {
-	id: string;
+type AskRow = Record<string, unknown> & {
+	question_id: string;
 	thread_id: string;
 	author: string;
 	body: string;
 	data: string | null;
 	visibility: string;
-	created_at: string;
-	updated_by: string | null;
+	question_created_at: string;
+	question_updated_by: string | null;
 	short_id: string | null;
-	title: string;
-	priority: string;
-	state: string;
 	ordinal: number;
 	replies: number;
 	reply_kind: string | null;
@@ -96,22 +95,22 @@ const selectQuestions = (
 		params.push(filter.taskId);
 	}
 	if (filter.scopeUri !== undefined) {
-		const scope = scopeClause(filter.scopeUri, "t.scope_uri");
+		const scope = scopeClause(filter.scopeUri, "tasks.scope_uri");
 		where.push(scope.sql);
 		params.push(...scope.params);
 	}
 	if (filter.status === "open") where.push("r.id IS NULL");
 	return db
 		.query<AskRow, SqlValue[]>(
-			`SELECT a.id, a.thread_id, a.author, a.body, a.data, a.visibility, a.created_at, a.updated_by,
-			        t.short_id, t.title, t.priority, t.state,
+			`SELECT ${TASK_IDENTITY_COLUMNS}, a.id AS question_id, a.thread_id, a.author, a.body, a.data, a.visibility,
+			        a.created_at AS question_created_at, a.updated_by AS question_updated_by,
 			        (SELECT COUNT(*) FROM ${TABLES.entries} p
 			          WHERE p.thread_id = a.thread_id AND p.kind = '${ASK_KIND}' AND p.id <= a.id) AS ordinal,
 			        (SELECT COUNT(*) FROM ${TABLES.entries} c
 			          WHERE c.thread_id = a.thread_id AND c.re = a.id AND c.kind IN (${REPLIES})) AS replies,
 			        r.kind AS reply_kind, r.author AS reply_author, r.body AS reply_body,
 			        r.data AS reply_data, r.created_at AS reply_at, r.updated_by AS reply_by
-			   FROM ${TABLES.entries} a JOIN ${TABLES.tasks} t ON t.id = a.thread_id
+			   FROM ${TABLES.entries} a JOIN ${TABLES.tasks} ON tasks.id = a.thread_id
 			   LEFT JOIN ${TABLES.entries} r ON r.id = (
 			     SELECT x.id FROM ${TABLES.entries} x
 			      WHERE x.thread_id = a.thread_id AND x.re = a.id AND x.kind IN (${REPLIES})
@@ -127,16 +126,19 @@ const selectQuestions = (
 			// The entry that last decided the question carries its version and
 			// update time; an older entry has neither, and they are counted.
 			const latest = row.reply_kind === null ? ask : reply;
+			const parent = taskIdentityFromRow(row);
 			return {
-				id: row.id,
+				...parent,
+				parent,
+				id: row.question_id,
 				taskId: row.thread_id,
 				status,
 				askedBy: row.author,
 				answeredBy: row.reply_author ?? undefined,
 				answeredAt: row.reply_at ?? undefined,
-				createdAt: row.created_at,
-				updatedAt: latest.updatedAt ?? row.reply_at ?? row.created_at,
-				updatedBy: row.reply_by ?? row.updated_by ?? row.author,
+				createdAt: row.question_created_at,
+				updatedAt: latest.updatedAt ?? row.reply_at ?? row.question_created_at,
+				updatedBy: row.reply_by ?? row.question_updated_by ?? row.author,
 				version: latest.version ?? 1 + row.replies,
 				visibility: row.visibility,
 				body: row.body,
@@ -146,10 +148,6 @@ const selectQuestions = (
 				reasoning: reply.reasoning,
 				handle: `${row.short_id ?? row.thread_id}:${row.ordinal}`,
 				ordinal: row.ordinal,
-				title: row.title,
-				priority: row.priority,
-				state: row.state,
-				shortId: row.short_id ?? undefined,
 			};
 		});
 };

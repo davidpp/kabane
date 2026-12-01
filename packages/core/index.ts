@@ -64,6 +64,10 @@ export {
 export { type TracedOptions, traced } from "./observability";
 export {
 	ResponseFormatSchema,
+	taskIdentity,
+	taskIdentityFromRow,
+	TASK_IDENTITY_COLUMNS,
+	type TaskIdentity,
 	taskReceipt,
 	serializedBytes,
 } from "./task-output";

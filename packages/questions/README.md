@@ -60,8 +60,7 @@ in an earlier question from another device and shift it; the ULID never moves.
 ## On the CLI and in the brief
 
 `kabane questions [<id>]` prints the same page, and `--json` gives it as `{ items, hasMore,
-nextCursor }`, each item a `QuestionView` (camelCase, with `handle`, the issue's `title`,
-`priority` and `state`). `kabane answer <handle> <answer…> [--reason <text>]` answers one.
+nextCursor }`, each item a `QuestionView` (camelCase, with `handle`, the parent thread identity including `scopeUri`, and a complete `parent` object; top-level `id` and timestamps describe the question). `kabane answer <handle> <answer…> [--reason <text>]` answers one.
 
 The brief (`kabane_context`, `kabane show`) carries the `questions.decisions` section after the
 discussion: each decision made, `question → answer (who, reasoning)`, and the open ones. A

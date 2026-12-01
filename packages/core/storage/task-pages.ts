@@ -14,10 +14,11 @@ import {
 	QUEUE_OMISSIONS,
 	serializedBytes,
 	taskSummary,
+	taskIdentityFromRow,
+	TASK_IDENTITY_COLUMNS,
 	type TaskSummary,
 } from "../task-output";
 import { customAttributeKey } from "./custom-attribute";
-import { rowToTask } from "./helpers";
 import { fingerprintText as digest } from "./read-fingerprint";
 import {
 	selectTaskQuery,
@@ -105,7 +106,7 @@ const packPage = (
 				: undefined;
 		const extra = attributes ? serializedBytes({ attributes }) : 0;
 		const projected = taskSummary(
-			rowToTask(row),
+			taskIdentityFromRow(row),
 			budget - serializedBytes(envelope([], next)) - extra,
 		);
 		if (!projected.ok) return projected;
@@ -175,7 +176,7 @@ const readPage = async (
 		const bind = attribute === undefined ? [] : [customAttributeKey(attribute)];
 		const rows = db
 			.query(
-				`SELECT ${selection.sql.includes(" JOIN ") ? "t.*" : "*"}${projection} ${selection.sql} LIMIT ? OFFSET ?`,
+				`SELECT ${TASK_IDENTITY_COLUMNS}${projection} ${selection.sql} LIMIT ? OFFSET ?`,
 			)
 			.all(...bind, ...selection.params, parsed.data.limit, offset) as Record<
 			string,

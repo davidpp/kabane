@@ -50,6 +50,11 @@ export type Entry = { job: Jobs.Job; task: Task };
 
 const shortOf = (task: Task): string => task.shortId ?? task.id;
 
+const scheduleStatus = ({ state }: Task) => {
+	if (state === "done" || state === "cancelled") return state;
+	return state === "next" ? "active" : "paused";
+};
+
 const noFolder = ({ task }: Entry): string =>
 	`${shortOf(task)}: skipped, no folder on this machine for ${task.scopeUri}; run \`kabane job list\` inside it`;
 
@@ -584,7 +589,7 @@ const list = async (
 		if (!runs.ok) return d.host.outcome.failure(runs.error);
 		const latest = runs.value[0];
 		const { job, task } = one;
-		const active = task.state === "next" ? "active" : "paused";
+		const status = scheduleStatus(task);
 		const harness = await harnessFor(
 			d,
 			ctx,
@@ -593,7 +598,7 @@ const list = async (
 		);
 		rows.push([
 			shortOf(task),
-			active,
+			status,
 			job.schedule,
 			nextOf(job),
 			job.recipe ?? "-",
@@ -603,12 +608,10 @@ const list = async (
 			harness.ok ? Harness.describe(harness.value) : harness.error.message,
 		]);
 		json.push({
-			id: task.id,
-			shortId: shortOf(task),
-			title: task.title,
-			scope: task.scopeUri,
-			state: active,
 			...job,
+			...task,
+			jobCreatedAt: job.createdAt,
+			status,
 			...(harness.ok ? { starts: harness.value } : {}),
 			...(latest ? { latestRun: { id: latest.id, state: latest.state } } : {}),
 		});
@@ -618,7 +621,7 @@ const list = async (
 		pad([
 			[
 				"ID",
-				"STATE",
+				"STATUS",
 				"SCHEDULE",
 				"NEXT",
 				"RECIPE",
@@ -651,9 +654,10 @@ const show = async (
 		found.value,
 		roots.value.get(task.scopeUri ?? ""),
 	);
+	const status = scheduleStatus(task);
 	const lines = [
 		`${shortOf(task)}  ${task.title}`,
-		`state     ${task.state === "next" ? "active" : task.state === "someday" ? "paused" : task.state}`,
+		`status    ${status}`,
 		`schedule  ${job.schedule}  (next ${nextOf(job)})`,
 		...(job.recipe === undefined
 			? ["recipe    none: the request below is the prompt"]
@@ -680,10 +684,11 @@ const show = async (
 	return d.host.outcome.success(
 		{
 			job: {
-				id: task.id,
-				title: task.title,
-				request: task.description,
 				...job,
+				...task,
+				jobCreatedAt: job.createdAt,
+				status,
+				request: task.description,
 				...(harness.ok ? { starts: harness.value } : {}),
 			},
 			runs: recent,

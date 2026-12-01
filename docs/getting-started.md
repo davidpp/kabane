@@ -458,7 +458,7 @@ Publish a small vocabulary once for the exact scope that owns the items. Save th
   "description": "Why this item is on the board.",
   "choices": [
     { "value": "request", "label": "Customer request", "description": "Someone explicitly asked." },
-    { "value": "finding", "label": "Observation", "description": "An agent noticed something." },
+    { "value": "observation", "label": "Observation", "description": "An agent noticed something." },
     { "value": "idea", "label": "Idea" }
   ]
 }
@@ -766,7 +766,7 @@ without that backup.
   under who chose), finding, verification, handoff and session summary, with its author and
   time, as an `outcome.decision`, `outcome.finding`, `outcome.verification`, `handoff` or
   `outcome.summary` entry. The board shows them on the issue's comments tab, and the brief in
-  its Discussion. Each session is a line in the issue's log, under the agent that ran it.
+  its Discussion. Historical `outcome.finding` entries remain ordinary timeline entries; new observations use signals where declared. Each session is a line in the issue's log, under the agent that ran it.
 - **What is lost.** Everything else a session recorded along the way: a question still open on
   a session that was running when you upgrade, progress notes, tool-approval answers,
   withdrawn questions, and the action and error lines the board's log showed. A finding or
@@ -1031,6 +1031,22 @@ a thread of a new kind.
   `No tasks found.`, `show` prints `State: null`, and `edit` and `done` print `undefined` where
   the state goes. The rows are stored and synced intact, and read correctly again once that
   device updates.
+
+### Upgrading from 2.0.0-beta.4
+
+If you script against `kabane job list --json` or `kabane job show --json`, update
+the fields you read for the schedule and the thread.
+
+| Command | Field in beta.4 | Field to read after updating |
+|---|---|---|
+| `job list` | `state` for `active` or `paused` | `status`. The `state` field now holds the thread state, such as `next` or `someday`. |
+| `job list` | `scope` | `scopeUri` |
+| `job list` and `job show` | `createdAt` for the schedule’s creation time | `jobCreatedAt`. The `createdAt` field now holds the thread’s creation time. |
+
+`questions --json` rows gain `kind`, `assignee` and `scopeUri` from the parent thread
+when set. The `parent` object carries its identity, including its own ID and timestamps.
+Concise `list` and `search` rows gain `createdAt` and `updatedAt`. Each comment in
+`show --json` gains a `parent` object.
 
 ### Subsequent updates
 

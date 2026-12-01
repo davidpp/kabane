@@ -109,6 +109,7 @@ The verdicts for what core holds that is not obviously the record:
 
 | In core | 1 | 2 | 3 | 4 | Verdict |
 |---|---|---|---|---|---|
+| Thread identity (`task-output.ts`) | yes, the generic metadata every thread carries | yes, core reads it for task pages, questions joins it to entries, and the CLI attaches it to comments | yes | yes | Core owns the identity projection and its columns in the tasks view. The full task row mapper stays in storage. |
 | `file:` deref in `storage/assemble-context.ts` | yes: it inlines a context ref into the brief, which every reader gets | yes: every brief | yes: the host reads through `RuntimeConfig.fileReader` | yes | Assembly stays in core; the CLI wires the bounded reader. |
 | `mcp/tools.ts` | yes: the definition of every operation on the record, and `KabaneModule.tools` takes its `ToolDef` | yes: both hosts and every data module | yes | yes | Stays. |
 | `mcp/server.ts`, `createMcpServer` | yes: it composes the tool list both hosts serve | yes: the CLI and the hub | yes | yes | Stays, as the subpath `@kabane/core/mcp-server` and not on the barrel: it is core's only import of the MCP SDK, so a command that serves no MCP never loads the SDK or its ajv. `callTool` and `registeredTools` (`mcp/call.ts`), which `host.record` uses in every process, stay on the barrel. |

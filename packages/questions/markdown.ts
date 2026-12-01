@@ -44,7 +44,7 @@ export const questionsMarkdown = (
 	for (const row of rows) {
 		if (row.taskId !== taskId) {
 			lines.push(
-				`## ${singleLine(row.shortId ?? row.taskId)} ${singleLine(row.title)} · ${singleLine(row.priority)} · ${singleLine(row.state)}`,
+				`## ${singleLine(row.shortId ?? row.taskId)} ${singleLine(row.title)} · ${singleLine(row.priority)} · ${singleLine(row.state ?? "")}${row.scopeUri ? ` · ${singleLine(row.scopeUri)}` : ""}`,
 			);
 			taskId = row.taskId;
 		}

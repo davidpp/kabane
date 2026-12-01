@@ -42,6 +42,7 @@ const ACTIVITIES = "agent_activities";
 const KINDS = new Map<string, string>([
 	["response", "outcome.summary"],
 	["decision", "outcome.decision"],
+	// Preserve the historical entry kind; new observations are signals.
 	["finding", "outcome.finding"],
 	["verification", "outcome.verification"],
 	["handoff", "handoff"],

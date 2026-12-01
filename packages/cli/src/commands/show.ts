@@ -5,6 +5,7 @@ import {
 	Planner,
 	type Result,
 	Runtime,
+	taskIdentity,
 } from "@kabane/core";
 import { failure, success, usage } from "@kabane/extension";
 import type { Command } from "../context";
@@ -58,6 +59,7 @@ export const show: Command = {
 		if (!task.ok) return failure(task.error);
 		if (!task.value) return failure(`No task found: ${input}`);
 		const id = task.value.id;
+		const parent = taskIdentity(task.value);
 
 		const [links, comments, logs, modules] = await Promise.all([
 			Planner.getLinksForTask(ctx.store, id),
@@ -93,7 +95,10 @@ export const show: Command = {
 			{
 				task: task.value,
 				links: links.value,
-				comments: comments.value,
+				comments: comments.value.map((entry) => ({
+					...entry,
+					parent,
+				})),
 				workLogs: logs.value,
 				sections: modules.value,
 			},
