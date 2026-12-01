@@ -1032,6 +1032,22 @@ a thread of a new kind.
   the state goes. The rows are stored and synced intact, and read correctly again once that
   device updates.
 
+### Upgrading from 2.0.0-beta.4
+
+If you script against `kabane job list --json` or `kabane job show --json`, update
+the fields you read for the schedule and the thread.
+
+| Command | Field in beta.4 | Field to read after updating |
+|---|---|---|
+| `job list` | `state` for `active` or `paused` | `status`. The `state` field now holds the thread state, such as `next` or `someday`. |
+| `job list` | `scope` | `scopeUri` |
+| `job list` and `job show` | `createdAt` for the schedule’s creation time | `jobCreatedAt`. The `createdAt` field now holds the thread’s creation time. |
+
+`questions --json` rows gain `kind`, `assignee` and `scopeUri` from the parent thread
+when set. The `parent` object carries its identity, including its own ID and timestamps.
+Concise `list` and `search` rows gain `createdAt` and `updatedAt`. Each comment in
+`show --json` gains a `parent` object.
+
 ### Subsequent updates
 
 ```bash
