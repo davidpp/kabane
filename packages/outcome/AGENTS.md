@@ -1,8 +1,9 @@
 # @kabane/outcome
 
-A data module with no table: it declares the four session outcome kinds and their templates.
-Core stores them as timeline entries and renders all four in Discussion. `README.md` lists
-the kinds and their templates; keep it aligned with `module.ts`.
+This data module declares three session outcome kinds and their templates. Core stores them as
+timeline entries and renders them in Discussion. Historical `outcome.finding` entries still
+render there as ordinary undeclared entries. Keep the kinds and templates in `README.md`
+aligned with `module.ts`.
 
 ## Verify
 
