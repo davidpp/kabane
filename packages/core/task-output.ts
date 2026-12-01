@@ -26,7 +26,7 @@ const preview = (text: string, cap: number): string => {
 };
 
 /** Exact generic thread identity, independent of the thread's kind. */
-export const taskIdentity = (task: Task) => ({
+export const taskIdentity = (task: TaskIdentity) => ({
 	id: task.id,
 	shortId: task.shortId,
 	title: task.title,
@@ -38,9 +38,41 @@ export const taskIdentity = (task: Task) => ({
 	createdAt: task.createdAt,
 	updatedAt: task.updatedAt,
 });
-export type TaskIdentity = ReturnType<typeof taskIdentity>;
+export type TaskIdentity = Pick<
+	Task,
+	keyof ReturnType<typeof taskIdentityFromRow>
+>;
 
-const summary = (task: Task, cap = 256) => {
+/** Columns needed from the tasks view, qualified for joins with entries or search results. */
+export const TASK_IDENTITY_COLUMNS = [
+	"id",
+	"short_id",
+	"title",
+	"state",
+	"kind",
+	"priority",
+	"assignee",
+	"scope_uri",
+	"created_at",
+	"updated_at",
+]
+	.map((column) => `tasks.${column}`)
+	.join(", ");
+
+export const taskIdentityFromRow = (row: Record<string, unknown>) => ({
+	id: row.id as string,
+	shortId: (row.short_id as string) || undefined,
+	title: row.title as string,
+	state: (row.state as Task["state"] | null) ?? undefined,
+	kind: row.kind as string,
+	priority: row.priority as Task["priority"],
+	assignee: (row.assignee as string) || undefined,
+	scopeUri: (row.scope_uri as string) || undefined,
+	createdAt: row.created_at as string,
+	updatedAt: row.updated_at as string,
+});
+
+const summary = (task: TaskIdentity, cap = 256) => {
 	const fields = {
 		title: task.title,
 		kind: task.kind,
@@ -75,7 +107,7 @@ const summary = (task: Task, cap = 256) => {
 export type TaskSummary = ReturnType<typeof summary>;
 
 export const taskSummary = (
-	task: Task,
+	task: TaskIdentity,
 	maxBytes = QUEUE_BYTES - 1024,
 ): Result<TaskSummary> => {
 	for (const cap of [256, 128, 64, 32, 16, 0]) {

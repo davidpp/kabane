@@ -144,16 +144,16 @@ export const selectTaskSearch = (
 	const conditions: string[] = [`${TABLES.tasks_fts} MATCH ?`];
 	const params: SqlValue[] = [fts];
 	if (opts.state) {
-		conditions.push("t.state = ?");
+		conditions.push("tasks.state = ?");
 		params.push(opts.state);
 	}
 	if (opts.scopeUri) {
-		const scope = scopeClause(opts.scopeUri, "t.scope_uri");
+		const scope = scopeClause(opts.scopeUri, "tasks.scope_uri");
 		conditions.push(scope.sql);
 		params.push(...scope.params);
 	}
 	return {
-		sql: `FROM ${TABLES.tasks} t JOIN ${TABLES.tasks_fts} fts ON t.rowid = fts.rowid WHERE ${conditions.join(" AND ")} ORDER BY bm25(${TABLES.tasks_fts}) ASC${stable ? ", t.id ASC" : ""}`,
+		sql: `FROM ${TABLES.tasks} JOIN ${TABLES.tasks_fts} fts ON tasks.rowid = fts.rowid WHERE ${conditions.join(" AND ")} ORDER BY bm25(${TABLES.tasks_fts}) ASC${stable ? ", tasks.id ASC" : ""}`,
 		params,
 	};
 };

@@ -24,6 +24,7 @@ import type {
 } from "../schemas";
 import { RecordKey, UpstreamLinkSchema } from "../schemas";
 import { ScopeUri } from "../scope/uri";
+import { taskIdentityFromRow } from "../task-output";
 
 export { TABLES };
 
@@ -303,21 +304,14 @@ const rowToProvenance = (row: Record<string, unknown>): Task["provenance"] => ({
 });
 
 export const rowToTask = (row: Record<string, unknown>): Task => ({
-	id: row.id as string,
-	shortId: (row.short_id as string) || undefined,
-	title: row.title as string,
+	...taskIdentityFromRow(row),
 	description: (row.description as string) || undefined,
-	kind: row.kind as string,
-	state: (row.state as Task["state"] | null) ?? undefined,
-	priority: row.priority as Task["priority"],
-	scopeUri: (row.scope_uri as string) || undefined,
 	scopeRefs: row.scope_refs ? JSON.parse(row.scope_refs as string) : undefined,
 	deadline: (row.deadline as string) || undefined,
 	deferUntil: (row.defer_until as string) || undefined,
 	completedAt: (row.completed_at as string) || undefined,
 	provenance: rowToProvenance(row),
 	confidence: row.confidence != null ? (row.confidence as number) : undefined,
-	assignee: (row.assignee as string) || undefined,
 	parentTaskId: (row.parent_task_id as string) || undefined,
 	projectId: (row.project_id as string) || undefined,
 	needsReview: Boolean(row.needs_review),
@@ -330,8 +324,6 @@ export const rowToTask = (row: Record<string, unknown>): Task => ({
 	context: (row.context as string) || undefined,
 	updatedBy: (row.updated_by as string) || undefined,
 	version: typeof row.version === "number" ? row.version : 1,
-	createdAt: row.created_at as string,
-	updatedAt: row.updated_at as string,
 });
 
 export const rowToProject = (row: Record<string, unknown>): Project => ({
