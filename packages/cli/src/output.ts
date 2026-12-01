@@ -122,14 +122,17 @@ export const formatWorkLogs = (logs: TaskWorkLog[]): string =>
 		})
 		.join("\n");
 
-export const print = (outcome: Outcome, json: boolean): void => {
+export const print = async (outcome: Outcome, json: boolean): Promise<void> => {
 	const text = json
 		? JSON.stringify(outcome.json, null, outcome.compact ? undefined : 2)
 		: outcome.text;
 	// An empty text is a command that owned stdout itself (`mcp`); stay silent.
 	if (text.length === 0) return;
+	// Concise output carries no trailing newline, so it cannot go through console.log. On a pipe
+	// process.stdout.write returns before the bytes leave, and the process.exit that follows in
+	// index.ts drops the rest; Bun.write resolves once all of it is written.
 	if (outcome.compact && outcome.exitCode === 0) {
-		process.stdout.write(text);
+		await Bun.write(Bun.stdout, text);
 		return;
 	}
 	if (outcome.exitCode === 0) {
