@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Planner, type Result } from "@kabane/core";
+import { Planner, type Result, type Task, taskIdentity } from "@kabane/core";
 import { Questions } from "@kabane/questions";
 import { run } from "../main";
 
@@ -111,9 +111,14 @@ it("prints a lifted kind's latest entry as its section, and not a second time un
 
 	const shown = await kabane(["show", task.id]);
 	expect(shown.exitCode).toBe(0);
-	const { sections, comments } = shown.json as {
+	const {
+		task: shownTask,
+		sections,
+		comments,
+	} = shown.json as {
+		task: Task;
 		sections: Record<string, string>;
-		comments: { kind: string }[];
+		comments: { kind: string; parent: unknown }[];
 	};
 	expect(Object.keys(sections)).toEqual(["handoff.latest"]);
 	expect(sections["handoff.latest"]).toContain("Three findings.");
@@ -124,6 +129,8 @@ it("prints a lifted kind's latest entry as its section, and not a second time un
 	expect(shown.text).toContain("Check the paid tier too.");
 	expect(shown.text).not.toContain("First findings.");
 	expect(shown.text.match(/Three findings\./g)).toHaveLength(1);
+	for (const comment of comments)
+		expect(comment.parent).toEqual(taskIdentity(shownTask));
 	// --json keeps the whole timeline: the record, not the view.
 	expect(comments.map((c) => c.kind)).toEqual([
 		"comment",
