@@ -79,6 +79,38 @@ describe("concise output on a slow pipe", () => {
 		}
 	}, 60_000);
 
+	it("exits 0 quietly when the reader stops early", async () => {
+		const seeded = await createCorpusTracker({ synthetic: true });
+		expect(seeded.ok).toBe(true);
+		if (!seeded.ok) return;
+		const tracker = seeded.value;
+		const proc = Bun.spawn(
+			[
+				"sh",
+				"-c",
+				'{ "$@"; echo "exit $?" >&2; } | head -c 20',
+				"sh",
+				process.execPath,
+				CLI_BIN,
+				"list",
+				"--all",
+				"--format",
+				"concise",
+				"--limit",
+				"100",
+				"--json",
+			],
+			{ cwd: tracker.cwd, env: tracker.env, stdout: "pipe", stderr: "pipe" },
+		);
+		const [out, stderr] = await Promise.all([
+			new Response(proc.stdout).text(),
+			new Response(proc.stderr).text(),
+			proc.exited,
+		]);
+		expect(out.length).toBe(20);
+		expect(stderr.trim()).toBe("exit 0");
+	}, 60_000);
+
 	// A concise page is bounded under 64 KiB, and run from source the list above loses its tail
 	// only some of the time (the compiled binary nearly always did). print followed by the entry's
 	// process.exit loses it every time, so it carries both sizes.
