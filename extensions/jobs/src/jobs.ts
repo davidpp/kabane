@@ -379,7 +379,7 @@ export namespace Jobs {
 	 * harness stays at its prompt after its turn) and starts a new one; a `keep` job wakes the
 	 * newest idle one with the prompt, and starts one only when none is left.
 	 */
-	type Fire =
+	export type Fire =
 		| { kind: "skip"; run: Runs.Run }
 		| { kind: "wake"; run: Runs.Run }
 		| { kind: "start"; stop: Runs.Run[] };
