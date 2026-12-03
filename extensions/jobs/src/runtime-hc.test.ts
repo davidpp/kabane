@@ -25,20 +25,31 @@ const claude = (state: string) => ({
 });
 
 it("maps hc's terminal state and the program's status word to a run state", () => {
-	expect(HcRuntime.stateOf(CLAUDE_WORKING)).toBe("running");
-	expect(HcRuntime.stateOf(claude("blocked"))).toBe("waiting");
-	for (const word of ["idle", "done", "error"])
-		expect(HcRuntime.stateOf(claude(word))).toBe("idle");
+	expect(HcRuntime.stateOf(CLAUDE_WORKING)).toEqual({ state: "running" });
+	expect(HcRuntime.stateOf(claude("blocked"))).toEqual({ state: "waiting" });
+	for (const word of ["idle", "done"])
+		expect(HcRuntime.stateOf(claude(word))).toEqual({ state: "idle" });
+	expect(
+		HcRuntime.stateOf({
+			...CLAUDE_WORKING,
+			status: { state: "error", msg: "Interrupted" },
+		}),
+	).toEqual({ state: "error", reason: "Interrupted" });
+	expect(
+		HcRuntime.stateOf({ ...SHELL_KILLED, reason: "exited", exit_code: 7 }),
+	).toEqual({ state: "failed", reason: "exit code 7" });
 	// A program that never reported is live, whatever its turn count: kabane guesses no status.
-	expect(HcRuntime.stateOf(SHELL_LIVE)).toBe("live");
-	expect(HcRuntime.stateOf({ ...SHELL_LIVE, turn: 2 })).toBe("live");
-	expect(HcRuntime.stateOf(SHELL_KILLED)).toBe("ended");
-	expect(HcRuntime.stateOf(null)).toBe("ended");
+	expect(HcRuntime.stateOf(SHELL_LIVE)).toEqual({ state: "live" });
+	expect(HcRuntime.stateOf({ ...SHELL_LIVE, turn: 2 })).toEqual({
+		state: "live",
+	});
+	expect(HcRuntime.stateOf(SHELL_KILLED)).toEqual({ state: "ended" });
+	expect(HcRuntime.stateOf(null)).toEqual({ state: "ended" });
 });
 
 it("reads hc get's JSON through a schema, and refuses a shape hc does not print", () => {
 	expect(HcRuntime.seen(z, JSON.stringify(CLAUDE_WORKING))).toEqual(
-		ok("running"),
+		ok({ state: "running" }),
 	);
 	const renamed = HcRuntime.seen(
 		z,

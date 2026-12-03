@@ -135,7 +135,9 @@ export const cardRowLine = (
 	const glyph = cardStatusGlyph(card.status, spinnerFrame);
 	const elapsed =
 		card.durationMs != null ? ` · ${formatElapsed(card.durationMs)}` : "";
-	return `${glyph} ${card.label} · ${card.status}${elapsed}`;
+	const reason =
+		card.status === "failed" && card.error ? ` · ${card.error}` : "";
+	return `${glyph} ${card.label} · ${card.status}${elapsed}${reason}`;
 };
 
 // Relative time label: "2d ago", "3h ago", "5m ago", "just now".

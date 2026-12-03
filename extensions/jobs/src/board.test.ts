@@ -115,7 +115,7 @@ const scripted = () => {
 		},
 		get: async (session) => {
 			got.push(session);
-			return ok(states.get(session) ?? "ended");
+			return ok({ state: states.get(session) ?? "ended" });
 		},
 		stop: async (session) => {
 			stopped.push(session);
@@ -190,9 +190,7 @@ const sourceWith = (runtime: Runtime) =>
 
 describe("RecipeActivity", () => {
 	it("maps each run state to the card the board draws, on the run's issue", () => {
-		const statuses = (
-			["live", "running", "waiting", "idle", "ended"] as const
-		).map((state) => {
+		const statuses = Runs.STATES.map((state) => {
 			const card = RecipeActivity.card(
 				{
 					run: run("01M7JT0TFJB7MF38VYDWCG0001", { state }),
@@ -207,6 +205,8 @@ describe("RecipeActivity", () => {
 			["running", "running", ["stop"]],
 			["waiting", "paused", ["stop"]],
 			["idle", "completed", ["stop"]],
+			["error", "paused", ["stop"]],
+			["failed", "failed", []],
 			["ended", "completed", []],
 		]);
 		const card = RecipeActivity.card(

@@ -41,6 +41,9 @@ const runGlyph = (
 	theme: Theme.Tokens,
 ): { text: string; fg: string } => {
 	switch (state) {
+		case "error":
+		case "failed":
+			return { text: "×", fg: theme.failed };
 		case "waiting":
 			return { text: "?", fg: theme.accent };
 		case "running":
@@ -330,7 +333,7 @@ export const JobPanel = ({
 			</Line>
 			{facts.runs.map((run) => {
 				const glyph = runGlyph(run.state, true, theme);
-				const oneLine = runWidth(run.open) <= width - 2;
+				const oneLine = !run.reason && runWidth(run.open) <= width - 2;
 				return (
 					<box
 						key={run.id}
@@ -346,6 +349,9 @@ export const JobPanel = ({
 								fg={run.state === "waiting" ? theme.accent : theme.defaultFg}
 							>{` ${run.state.padEnd(8)}`}</span>
 							<span fg={theme.muted}>{BoardJobs.whenLabel(run.startedAt)}</span>
+							{run.reason ? (
+								<span fg={theme.failed}>{` · ${run.reason}`}</span>
+							) : null}
 						</text>
 						{/* The command to copy, which wraps under itself in a narrow pane. */}
 						<text fg={theme.defaultFg} style={{ marginLeft: 2, flexShrink: 1 }}>

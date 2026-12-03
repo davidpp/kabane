@@ -11,7 +11,7 @@ export type Runtime = {
 	missing(): string | undefined;
 	/** Starts the program and resolves to its session, the runtime's own handle for it. */
 	start(start: Runtime.Start): Promise<Result<string>>;
-	get(session: string): Promise<Result<Runs.State>>;
+	get(session: string): Promise<Result<Runs.Status>>;
 	stop(session: string): Promise<Result<void>>;
 	/** The session's screen. */
 	read?(session: string): Promise<Result<string>>;

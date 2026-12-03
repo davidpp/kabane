@@ -415,7 +415,7 @@ type Extension = {
   names follow the collision rule beside shortcuts below.
 - **`board`** keeps `activity` and `dispatcher` and takes headers as data (above). `jobs` is a
   `JobSource`: for the job ids the board lists from the tracker, every scope's, it gives each
-  one's schedule, next fire, recipe, inputs, harness, session mode, folder and recent runs as data, which the
+  one's schedule, next fire, recipe, inputs, harness, session mode, folder and recent runs with their reported state and optional failure reason, which the
   board's Jobs tab draws; handing one keeps the tab in the bar before the first job. Without one
   the tab shows only while there is a job, and lists the jobs with their title, scope and state
   only. Running a job now is a trigger its `dispatcher` offers on the job, not part of this port.

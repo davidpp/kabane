@@ -34,6 +34,8 @@ export namespace RecipeActivity {
 		running: "running",
 		waiting: "paused",
 		idle: "completed",
+		error: "paused",
+		failed: "failed",
 		ended: "completed",
 	};
 
@@ -48,7 +50,7 @@ export namespace RecipeActivity {
 	/** Whether this device may act on the run: its own, not yet ended. One with no terminal yet
 	 * counts; the runtime answers a verb on it. */
 	const reachable = (run: Runs.Run, device: string): boolean =>
-		run.machine === device && run.state !== "ended";
+		run.machine === device && !Runs.finished(run.state);
 
 	/** The run's card; `device` is this device's id, which may stop its own runs. */
 	export const card = (
@@ -63,12 +65,13 @@ export namespace RecipeActivity {
 			kind: KIND,
 			label: run.recipe.name,
 			status: STATUS[run.state],
+			...(run.state === "failed" && run.reason ? { error: run.reason } : {}),
 			...(run.target ? { taskId: run.target.id } : {}),
 			taskShortId: shortId,
 			startedAt: run.startedAt,
 			...(run.endedAt ? { finishedAt: run.endedAt } : {}),
 			detail: [
-				run.state,
+				Runs.describe(run),
 				...(inputs ? [inputs] : []),
 				`on ${run.machine}`,
 				attach(run.id),
@@ -84,7 +87,8 @@ export namespace RecipeActivity {
 	 */
 	const listed = (runs: readonly Runs.Run[]): Runs.Run[] => {
 		const targeted = runs.filter((run) => run.target?.kind === "issue");
-		const finished = (run: Runs.Run) => STATUS[run.state] === "completed";
+		const finished = (run: Runs.Run) =>
+			run.state === "idle" || Runs.finished(run.state);
 		const inFlight = targeted.filter((run) => !finished(run)).length;
 		const recent = new Set(
 			targeted.filter(finished).slice(0, Math.max(0, RECENT_RUNS - inFlight)),

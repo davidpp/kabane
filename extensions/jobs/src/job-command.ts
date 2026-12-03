@@ -692,7 +692,7 @@ const show = async (
 					["RUN", "STATE", "STARTED", "ATTACH"],
 					...recent.map((run) => [
 						run.id,
-						run.state,
+						Runs.describe(run),
 						when(new Date(run.startedAt)),
 						`kabane runs attach ${run.id}`,
 					]),

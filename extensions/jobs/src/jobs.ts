@@ -4,7 +4,7 @@
 import type { Host, KabaneModule, Result } from "@kabane/extension";
 import { actorScheme } from "./actor-scheme";
 import { err, ok, trySync } from "./result";
-import type { Runs } from "./runs";
+import { Runs } from "./runs";
 
 export namespace Jobs {
 	/**
@@ -385,8 +385,8 @@ export namespace Jobs {
 		| { kind: "start"; stop: Runs.Run[] };
 
 	export const decide = (session: Session, runs: readonly Runs.Run[]): Fire => {
-		const busy = runs.find((run) =>
-			(["live", "running", "waiting"] as Runs.State[]).includes(run.state),
+		const busy = runs.find(
+			(run) => run.state !== "idle" && !Runs.finished(run.state),
 		);
 		if (busy) return { kind: "skip", run: busy };
 		const idle = runs.filter((run) => run.state === "idle");
@@ -395,15 +395,17 @@ export namespace Jobs {
 		return newest ? { kind: "wake", run: newest } : { kind: "start", stop: [] };
 	};
 
-	/** What a run's state asks of the human: `waiting` on them, or `finished` (`idle` or `ended`). */
-	export type Attention = "waiting" | "finished";
+	/** What the hook reports when a run needs attention or finishes. */
+	export type Attention = "waiting" | "finished" | "error";
 
-	const attentionOf = (state: Runs.State | undefined): Attention | undefined =>
-		state === "waiting"
-			? "waiting"
-			: state === "idle" || state === "ended"
-				? "finished"
-				: undefined;
+	const attentionOf = (
+		state: Runs.State | undefined,
+	): Attention | undefined => {
+		if (state === "error" || state === "failed") return "error";
+		if (state === "waiting") return "waiting";
+		if (state === "idle" || state === "ended") return "finished";
+		return undefined;
+	};
 
 	/**
 	 * Whether a run seen in `state`, after it was last seen in `seen`, has just entered something
@@ -426,7 +428,7 @@ export namespace Jobs {
 			const { z } = host;
 			const row = z
 				.object({
-					state: z.enum(["live", "running", "waiting", "idle", "ended"]),
+					state: z.enum(Runs.STATES),
 				})
 				.nullable()
 				.safeParse(

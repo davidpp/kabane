@@ -22,13 +22,21 @@ export namespace HcRuntime {
 	/** `hc get --json`, the fields the state is read from. */
 	type Terminal = {
 		state: string;
-		status?: { state: string } | null;
+		status?: { state: string; msg?: string } | null;
+		exit_code?: number | null;
+		signal?: number | null;
+		reason?: string | null;
 	};
 
 	const terminalSchema = (z: Host["z"]) =>
 		z.object({
 			state: z.string(),
-			status: z.object({ state: z.string() }).nullish(),
+			status: z
+				.object({ state: z.string(), msg: z.string().optional() })
+				.nullish(),
+			exit_code: z.number().nullish(),
+			signal: z.number().nullish(),
+			reason: z.string().nullish(),
 		});
 
 	/** hc's error envelope on a failed `--json` call. */
@@ -41,17 +49,29 @@ export namespace HcRuntime {
 	 * that never said is `live`, never a guessed running or idle. Values recorded from real output
 	 * are pinned in `runtime-hc.test.ts`.
 	 */
-	export const stateOf = (terminal: Terminal | null): Runs.State => {
-		if (terminal === null || terminal.state !== "live") return "ended";
+	export const stateOf = (terminal: Terminal | null): Runs.Status => {
+		if (terminal === null) return { state: "ended" };
+		if (terminal.state !== "live") {
+			if (terminal.reason === "killed") return { state: "ended" };
+			if (terminal.exit_code)
+				return { state: "failed", reason: `exit code ${terminal.exit_code}` };
+			if (terminal.signal)
+				return { state: "failed", reason: `signal ${terminal.signal}` };
+			if (terminal.reason === "holder_lost" || terminal.reason === "signaled")
+				return { state: "failed", reason: terminal.reason };
+			return { state: "ended" };
+		}
 		const word = terminal.status?.state;
-		if (word === "working") return "running";
-		if (word === "blocked") return "waiting";
-		if (word === undefined) return "live";
-		return "idle";
+		if (word === "error")
+			return { state: "error", reason: terminal.status?.msg };
+		if (word === "working") return { state: "running" };
+		if (word === "blocked") return { state: "waiting" };
+		if (word === undefined) return { state: "live" };
+		return { state: "idle" };
 	};
 
 	/** The run state `hc get --json` printed, or an err naming hc when it is not that shape. */
-	export const seen = (z: Host["z"], stdout: string): Result<Runs.State> => {
+	export const seen = (z: Host["z"], stdout: string): Result<Runs.Status> => {
 		const json = trySync((): unknown => JSON.parse(stdout));
 		if (!json.ok)
 			return err(new Error(`hc get printed no JSON: ${stdout.slice(0, 200)}`));
