@@ -424,10 +424,11 @@ it("keeps every row of a jobs table whose foreign key followed tasks to retired_
 			await Planner.addTask(home, { title: "Steward", kind: "job" }),
 		);
 		const host = hostAt(home);
-		const refused = await Jobs.insert(
-			host,
-			job({ taskId: steward.id }),
-			"test",
+		const refused = await withDb(home, (db) =>
+			db.run(
+				"INSERT INTO jobs_jobs (id, task_id, schedule, recipe, inputs, created_at, updated_at) VALUES (?, ?, ?, '', '{}', ?, ?)",
+				[steward.id, steward.id, kept.schedule, kept.createdAt, kept.createdAt],
+			),
 		);
 		expect(!refused.ok && refused.error.message).toBe(
 			"FOREIGN KEY constraint failed",

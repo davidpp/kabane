@@ -531,6 +531,8 @@ test("job add --project makes the job in that folder's project from anywhere, an
 			"*/5 * * * *",
 			"--input",
 			"focus=overviews",
+			"--wait-for",
+			"https://api.example.org/",
 			"--project",
 			"../project",
 			"--json",
@@ -547,7 +549,14 @@ test("job add --project makes the job in that folder's project from anywhere, an
 		recipe: "wiki",
 		inputs: { focus: "overviews", depth: "quick" },
 		starts: { argv: ["claude"] },
+		serviceOrigin: "https://api.example.org",
 	});
+	expect(
+		kabane(
+			["job", "edit", shortId, "--wait-for", "http://api.example.org"],
+			outside,
+		).code,
+	).toBe(2);
 	expect(kabane(["job", "edit", shortId], outside)).toMatchObject({ code: 2 });
 	expect(
 		kabane(["job", "edit", shortId, "--schedule", "nope"], outside).code,
@@ -595,14 +604,67 @@ test("job add --project makes the job in that folder's project from anywhere, an
 				'{"focus":"index"}',
 				"--harness",
 				"none",
+				"--wait-for",
+				"none",
 			],
 			outside,
 		).code,
 	).toBe(0);
 	const after = show();
 	expect(after.inputs).toEqual({ focus: "index", depth: "quick" });
+	expect(after.serviceOrigin).toBeUndefined();
 	expect(after.harness).toBeUndefined();
 	expect(after.starts).toMatchObject({ argv: ["claude"] });
+});
+
+test("an unreachable origin leaves the scheduled slot due before the shell check", () => {
+	const { home, kabane } = setup();
+	expect(
+		kabane([
+			"job",
+			"add",
+			"--title",
+			"Missing URL",
+			"--schedule",
+			"@hourly",
+			"--request",
+			"work",
+			"--wait-for",
+		]).code,
+	).toBe(2);
+	const added = kabane([
+		"job",
+		"add",
+		"--title",
+		"Offline",
+		"--schedule",
+		"@hourly",
+		"--request",
+		"work",
+		"--wait-for",
+		"https://127.0.0.1:0",
+		"--check",
+		"false",
+		"--json",
+	]);
+	expect(added.code).toBe(0);
+	const { shortId } = JSON.parse(added.stdout);
+	const db = new Database(join(home, "kabane.db"));
+	try {
+		db.run("UPDATE jobs_jobs SET created_at = '2000-01-01T00:00:00.000Z'");
+		for (let i = 0; i < 2; i++) {
+			const tick = kabane(["job", "tick"]);
+			expect(tick.code).toBe(0);
+			expect(tick.stdout).toContain(
+				`${shortId}: deferred until https://127.0.0.1:0 is reachable`,
+			);
+		}
+		expect(db.query("SELECT last_fired_at FROM jobs_jobs").get()).toEqual({
+			last_fired_at: null,
+		});
+	} finally {
+		db.close();
+	}
 });
 
 test("doctor offers the user-level job skill, and --fix installs it for every harness", () => {
