@@ -33,11 +33,12 @@ import {
 import { Runs } from "./runs";
 import { pad } from "./runs-command";
 import type { Runtime } from "./runtime";
+import { Service } from "./service";
 
 const USAGE = [
-	'kabane job add <recipe> --title <text> --schedule "<cron>" [--project <folder>] [--request <text>] [--input name=value]... [--inputs \'{"name": value}\'] [--harness a,b,c] [--session fresh|keep] [--check "<shell>"]',
-	'kabane job add --title <text> --schedule "<cron>" --request <text> [--project <folder>] [--harness a,b,c] [--session fresh|keep] [--check "<shell>"]',
-	'kabane job edit <id> [--title <text>] [--schedule "<cron>"] [--request <text>] [--input name=value]... [--inputs \'{"name": value}\'] [--harness a,b,c|none] [--session fresh|keep] [--check "<shell>"|none]',
+	'kabane job add <recipe> --title <text> --schedule "<cron>" [--project <folder>] [--request <text>] [--input name=value]... [--inputs \'{"name": value}\'] [--harness a,b,c] [--session fresh|keep] [--check "<shell>"] [--wait-for <https-origin>]',
+	'kabane job add --title <text> --schedule "<cron>" --request <text> [--project <folder>] [--harness a,b,c] [--session fresh|keep] [--check "<shell>"] [--wait-for <https-origin>]',
+	'kabane job edit <id> [--title <text>] [--schedule "<cron>"] [--request <text>] [--input name=value]... [--inputs \'{"name": value}\'] [--harness a,b,c|none] [--session fresh|keep] [--check "<shell>"|none] [--wait-for <https-origin>|none]',
 	"kabane job list [--all]",
 	"kabane job show|pause|resume|run <id>",
 	"kabane job tick",
@@ -245,6 +246,13 @@ const fire = async (
 		);
 	const fired = () =>
 		Jobs.setFired(d.host, job.taskId, now.toISOString(), ctx.actor);
+	if (checked && job.serviceOrigin !== undefined) {
+		const probe = await Service.probe(job.serviceOrigin);
+		if (!probe.ok)
+			return ok(
+				`${short}: deferred until ${job.serviceOrigin} is reachable; retrying next tick (${probe.error.message})`,
+			);
+	}
 	if (checked && job.check !== undefined) {
 		const failed = await shell(job.check, root, jobEnv(found));
 		if (failed !== undefined) {
@@ -484,6 +492,17 @@ const abandon = async (
 	);
 };
 
+const scheduleDescription = (job: Jobs.Job): string =>
+	[
+		job.recipe ?? "no recipe",
+		`"${job.schedule}"`,
+		`${job.session} session`,
+		...(job.serviceOrigin === undefined
+			? []
+			: [`wait for ${job.serviceOrigin}`]),
+		...(job.check === undefined ? [] : [`only when \`${job.check}\` exits 0`]),
+	].join(", ");
+
 const add = async (
 	d: Deps,
 	args: ParsedArgs,
@@ -511,6 +530,8 @@ const add = async (
 	const mode = sessionOf(d, args, "fresh");
 	if (!mode.ok) return mode.outcome;
 	const session = mode.value ?? "fresh";
+	const origin = Service.option(args.flags["wait-for"]);
+	if (!origin.ok) return d.host.outcome.usage(origin.error.message, USAGE);
 	const created = await d.host.record.call("kabane_add", {
 		title,
 		kind: "job",
@@ -536,6 +557,7 @@ const add = async (
 			...(recipe === undefined ? {} : { recipe: recipe.name }),
 			inputs,
 			...own,
+			...origin.value,
 			session,
 			createdAt: now.toISOString(),
 		},
@@ -546,14 +568,7 @@ const add = async (
 	return d.host.outcome.success(
 		{ job: task.data.id, shortId: short, next: valid.value.toISOString() },
 		[
-			`Added job ${short} (${[
-				recipe?.name ?? "no recipe",
-				`"${schedule}"`,
-				`${session} session`,
-				...(own.check === undefined
-					? []
-					: [`only when \`${own.check}\` exits 0`]),
-			].join(", ")}); it fires next at ${when(valid.value)}.`,
+			`Added job ${short} (${scheduleDescription(stored.value)}); it fires next at ${when(valid.value)}.`,
 			...offerTick(ctx, d.host),
 		].join("\n"),
 	);
@@ -665,6 +680,9 @@ const show = async (
 		`harness   ${harness.ok ? Harness.describe(harness.value) : harness.error.message}`,
 		`session   ${job.session === "keep" ? "keep: a fire types into the idle terminal" : "fresh: each fire starts a terminal"}`,
 		`check     ${job.check === undefined ? "none" : `${job.check}  (a due fire runs only when it exits 0)`}`,
+		...(job.serviceOrigin === undefined
+			? []
+			: [`wait for  ${job.serviceOrigin}`]),
 		`last fire ${job.lastFiredAt ? when(new Date(job.lastFiredAt)) : "never"}`,
 		"",
 		task.description?.trim() || "(no request)",
@@ -743,7 +761,11 @@ const editFlagsOf = (
 	}
 	const harness = a.flagCsv(args, "harness");
 	const check = a.flagString(args, "check");
+	const waitFor = args.flags["wait-for"];
+	const origin = Service.option(waitFor === "none" ? undefined : waitFor);
+	if (!origin.ok) return fail(origin.error.message);
 	const change: EditFlags["change"] = {
+		...(waitFor === "none" ? { serviceOrigin: null } : origin.value),
 		...(schedule === undefined ? {} : { schedule }),
 		// `none` hands the choice back to the recipe and jobs.harness.
 		...(harness === undefined
@@ -768,7 +790,7 @@ const editFlagsOf = (
 	return given
 		? { ok: true, value: flags }
 		: fail(
-				"job edit needs a field to change: --title, --schedule, --request, --input, --inputs, --harness, --session or --check",
+				"job edit needs a field to change: --title, --schedule, --request, --input, --inputs, --harness, --session, --check or --wait-for",
 			);
 };
 
@@ -823,6 +845,13 @@ const editedOf = (
 						: `harness ${change.harness.join(" ")}`,
 				]),
 		...(change.session === undefined ? [] : [`${change.session} session`]),
+		...(change.serviceOrigin === undefined
+			? []
+			: [
+					change.serviceOrigin === null
+						? "cleared --wait-for"
+						: `wait for ${change.serviceOrigin}`,
+				]),
 		...(change.check === undefined
 			? []
 			: [change.check === null ? "no check" : `check \`${change.check}\``]),

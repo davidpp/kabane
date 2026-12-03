@@ -27,6 +27,7 @@ export namespace Jobs {
 		session: Session;
 		/** A shell command a due fire runs first: the run starts only when it exits 0. */
 		check?: string;
+		serviceOrigin?: string;
 		lastFiredAt?: string;
 		createdAt: string;
 	};
@@ -133,6 +134,11 @@ export namespace Jobs {
 					db.run(`ALTER TABLE ${TABLE}_new RENAME TO ${TABLE}`);
 				},
 			},
+			{
+				name: "add-jobs-service-origin",
+				up: (db) =>
+					db.run(`ALTER TABLE ${TABLE} ADD COLUMN service_origin TEXT`),
+			},
 		],
 		syncTables: [
 			{
@@ -155,6 +161,7 @@ export namespace Jobs {
 				harness: z.string().nullable(),
 				session: z.enum(SESSIONS),
 				check: z.string().nullable(),
+				service_origin: z.string().nullable(),
 				last_fired_at: z.string().nullable(),
 				created_at: z.string(),
 			})
@@ -188,6 +195,9 @@ export namespace Jobs {
 			...(parsedHarness.data === null ? {} : { harness: parsedHarness.data }),
 			session: data.session,
 			...(data.check === null ? {} : { check: data.check }),
+			...(data.service_origin === null
+				? {}
+				: { serviceOrigin: data.service_origin }),
 			...(data.last_fired_at === null
 				? {}
 				: { lastFiredAt: data.last_fired_at }),
@@ -203,8 +213,8 @@ export namespace Jobs {
 		host.store.write((tx) => {
 			tx.db.run(
 				`INSERT INTO ${TABLE} (id, task_id, schedule, recipe, inputs, harness, session,
-				   "check", last_fired_at, created_at, updated_at, updated_by)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				   "check", service_origin, last_fired_at, created_at, updated_at, updated_by)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				[
 					job.taskId,
 					job.taskId,
@@ -214,6 +224,7 @@ export namespace Jobs {
 					job.harness === undefined ? null : JSON.stringify(job.harness),
 					job.session,
 					job.check ?? null,
+					job.serviceOrigin ?? null,
 					job.lastFiredAt ?? null,
 					job.createdAt,
 					new Date().toISOString(),
@@ -231,12 +242,22 @@ export namespace Jobs {
 		harness?: string[] | null;
 		session?: Session;
 		check?: string | null;
+		serviceOrigin?: string | null;
 	};
 
 	/** The job with `change` applied: only the fields it names move. */
 	export const edit = (job: Job, change: Change): Job => {
-		const { harness: _harness, check: _check, ...kept } = job;
+		const {
+			harness: _harness,
+			check: _check,
+			serviceOrigin: _origin,
+			...kept
+		} = job;
 		const harness = change.harness === undefined ? job.harness : change.harness;
+		const serviceOrigin =
+			change.serviceOrigin === undefined
+				? job.serviceOrigin
+				: change.serviceOrigin;
 		const check = change.check === undefined ? job.check : change.check;
 		return {
 			...kept,
@@ -245,6 +266,7 @@ export namespace Jobs {
 			session: change.session ?? job.session,
 			...(harness === null || harness === undefined ? {} : { harness }),
 			...(check === null || check === undefined ? {} : { check }),
+			...(serviceOrigin == null ? {} : { serviceOrigin }),
 		};
 	};
 
@@ -257,13 +279,14 @@ export namespace Jobs {
 		host.store.write((tx) => {
 			tx.db.run(
 				`UPDATE ${TABLE} SET schedule = ?, inputs = ?, harness = ?, session = ?,
-				   "check" = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE id = ?`,
+				   "check" = ?, service_origin = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE id = ?`,
 				[
 					job.schedule,
 					JSON.stringify(job.inputs),
 					job.harness === undefined ? null : JSON.stringify(job.harness),
 					job.session,
 					job.check ?? null,
+					job.serviceOrigin ?? null,
 					new Date().toISOString(),
 					actor,
 					job.taskId,

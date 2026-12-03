@@ -347,7 +347,7 @@ The cancelled item never had a schedule, so this leaves exactly one.
 
 `job edit <id>` changes a job from any folder, only in the fields you give, and says what it
 changed and when the job fires next: `--title` and `--request` (the item's title and
-description, as `kabane edit` would change them), `--schedule`, `--harness`, `--session`, `--check`, and the
+description, as `kabane edit` would change them), `--schedule`, `--harness`, `--session`, `--check`, `--wait-for`, and the
 inputs, checked against the recipe as `job add` checks them: `--inputs '{…}'` replaces them,
 each `--input name=value` sets one. `--harness none` drops the job's own command, so the
 recipe's `harness` or `jobs.harness` applies again, and `--check none` drops the job's check. A new schedule counts from the job's last
@@ -378,7 +378,8 @@ like `job run`:
 1. reads the job's runs on this device from their terminals;
 2. skips the job when one is `live`, `running` or `waiting`, and says so; the job stays due for
    the next tick;
-3. on a fire `job tick` makes, runs the job's check when it has one, and when the check fails,
+3. on a scheduled fire, waits for the job’s configured HTTPS service as described below, then
+   runs the job's shell check when it has one. When the check fails,
    starts nothing ([below](#fire-only-when-there-is-something-to-do)); `job run` skips this step;
 4. on a `fresh` job, stops each `idle` one, because a harness stays at its prompt after its
    turn, then starts the recipe at the project's root, as `kabane run` would, with the job as
@@ -409,6 +410,16 @@ items; the folders do not, so each machine that ticks needs one `kabane job` com
 project.
 
 ### Fire only when there is something to do
+
+A job that needs the network can wait for its service after the machine wakes. Give
+`job add` or `job edit` the service's HTTPS origin, for example
+`kabane job edit JCAB-600 --wait-for https://api.example.com`. Each due tick sends an
+unauthenticated HEAD request to the origin's root with a two-second timeout. Any HTTP
+response, including 401, confirms connectivity. The probe follows no redirects. A transport
+failure leaves the job due for the next tick and prints the reason. After connectivity
+returns, one fire covers the missed slots. This applies to both new and kept terminals.
+`job show` displays the configured origin. Clear it with `--wait-for none`.
+An explicit `job run` starts immediately.
 
 A job with a check spends no session when it has nothing to do. The check is a shell command
 that a due fire runs with `sh -c` in the job's folder, after the job's own run in flight has had

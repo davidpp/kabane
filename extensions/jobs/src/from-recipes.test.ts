@@ -214,7 +214,7 @@ it("moves a recipes device's tables, versions, ops and declarations to the jobs 
 			await read<{ n: number }>(`SELECT count(*) AS n FROM ${table}`),
 		).toEqual([{ n: 1 }]);
 	// The history the old names recorded carries on: nothing re-ran; the jobs
-	// module's one later migration (detach-from-tasks, JCAB-660) runs after it.
+	// module's later migrations run after it.
 	expect(
 		await read<{ v: number }>(
 			"SELECT max(version) AS v FROM schema_migrations_jobs_runs",
@@ -224,7 +224,7 @@ it("moves a recipes device's tables, versions, ops and declarations to the jobs 
 		await read<{ v: number }>(
 			"SELECT max(version) AS v FROM schema_migrations_jobs",
 		),
-	).toEqual([{ v: 6 }]);
+	).toEqual([{ v: 7 }]);
 	expect(
 		await read(
 			"SELECT tbl, module, module_schema FROM sync_oplog WHERE tbl != 'attributes' ORDER BY seq",
@@ -254,7 +254,7 @@ it("moves a recipes device's tables, versions, ops and declarations to the jobs 
 			"SELECT tbl, module, module_schema FROM module_declarations ORDER BY tbl",
 		),
 	).toEqual([
-		{ tbl: "jobs_jobs", module: "jobs", module_schema: 6 },
+		{ tbl: "jobs_jobs", module: "jobs", module_schema: 7 },
 		{ tbl: "jobs_runs", module: "jobs-runs", module_schema: 3 },
 	]);
 

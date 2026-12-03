@@ -45,6 +45,10 @@ the extensions already listed by `kabane config get extensions`), and stop.
    fire. Write it as the condition, `test -s inbox.md`, and check it by running it in that folder
    before you add the job. `kabane job run` ignores it.
 
+8. **Network availability.** For a job that should wait for its service after wake, use
+   `--wait-for https://api.example.com` with the service's own origin. A failed HTTPS
+   probe leaves the fire due for the next tick. An explicit `job run` bypasses the probe.
+
 Then run it, from any folder:
 
 ```bash
@@ -76,7 +80,7 @@ means, ask which, with their ids and titles.
 
 - `kabane job edit <id>` with only the flags to change: `--title`, `--request`, `--schedule`,
   `--harness` (`--harness none` drops the job's own command), `--session fresh|keep`, `--check
-  "<shell>"` (`--check none` drops it), and with a
+  "<shell>"` (`--check none` drops it), `--wait-for <https-origin>|none`, and with a
   recipe, `--input name=value` (sets one) or `--inputs '{"name": value}'` (replaces them all). It
   prints what changed and the next fire. A job's project does not change: to move one, close it
   with `kabane done <id>` and add it again in the new folder.
