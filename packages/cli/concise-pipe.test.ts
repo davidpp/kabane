@@ -113,17 +113,18 @@ describe("concise output on a slow pipe", () => {
 
 	// A concise page is bounded under 64 KiB, and run from source the list above loses its tail
 	// only some of the time (the compiled binary nearly always did). print followed by the entry's
-	// process.exit loses it every time, so it carries both sizes.
+	// process.exit loses it every time, so it carries both sizes. The child builds the payload
+	// from the same function: inlined, the large one exceeds Linux's 128 KiB cap on one argument.
+	const payload = (count: number) => ({
+		items: Array.from({ length: count }, (_, i) => `item-${i}`.padEnd(40, "x")),
+	});
 	for (const count of [50, 4000])
 		it(`delivers a ${count}-item compact payload whole`, async () => {
-			const json = {
-				items: Array.from({ length: count }, (_, i) =>
-					`item-${i}`.padEnd(40, "x"),
-				),
-			};
+			const json = payload(count);
 			const script = `import { print } from ${JSON.stringify(OUTPUT)};
-await print({ exitCode: 0, json: ${JSON.stringify(json)}, text: "", compact: true }, true);
+await print({ exitCode: 0, json: (${payload.toString()})(${count}), text: "", compact: true }, true);
 process.exit(0);`;
+			expect(script.length).toBeLessThan(4096);
 			const piped = await slowRead(["-e", script]);
 			const expected = JSON.stringify(json);
 			expect(expected.length).toBeGreaterThan(count === 50 ? 2048 : 64 * 1024);
