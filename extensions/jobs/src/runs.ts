@@ -12,10 +12,23 @@ export namespace Runs {
 	 * What a run is doing, as its program reported it to its runtime; kabane never decides that it
 	 * succeeded. `live` is a program still there that has reported nothing.
 	 */
-	export type State = "live" | "running" | "waiting" | "idle" | "ended";
-	const STATES = ["live", "running", "waiting", "idle", "ended"] as const;
+	export const STATES = [
+		"live",
+		"running",
+		"waiting",
+		"idle",
+		"error",
+		"failed",
+		"ended",
+	] as const;
+	export type State = (typeof STATES)[number];
+	export type Status = { state: State; reason?: string };
+	export const finished = (state: State): boolean =>
+		state === "ended" || state === "failed";
+	export const describe = ({ state, reason }: Status): string =>
+		reason ? `${state} (${reason})` : state;
 
-	export type Run = {
+	export type Run = Status & {
 		id: string;
 		recipe: { name: string; hash: string };
 		/** What the run works on, when the recipe has a target: `issue` or `job`. */
@@ -33,7 +46,6 @@ export namespace Runs {
 		inputs: Record<string, unknown>;
 		/** The command the run started, the prompt left out; absent on a run recorded before it was kept. */
 		harness?: string[];
-		state: State;
 		startedAt: string;
 		endedAt?: string;
 	};
@@ -80,6 +92,10 @@ export namespace Runs {
 				up: (db) => db.run(`ALTER TABLE ${TABLE} ADD COLUMN harness TEXT`),
 			},
 			actorScheme(TABLE),
+			{
+				name: "add-jobs-run-reason",
+				up: (db) => db.run(`ALTER TABLE ${TABLE} ADD COLUMN reason TEXT`),
+			},
 		],
 		// A run names its issue without owning it: deleting the issue keeps its runs.
 		syncTables: [
@@ -109,6 +125,7 @@ export namespace Runs {
 			inputs: z.string(),
 			harness: z.string().nullable(),
 			state: z.enum(STATES),
+			reason: z.string().nullable(),
 			started_at: z.string(),
 			ended_at: z.string().nullable(),
 		});
@@ -163,6 +180,7 @@ export namespace Runs {
 			inputs: inputs.data,
 			...(harness.data === null ? {} : { harness: harness.data }),
 			state: data.state,
+			...(data.reason === null ? {} : { reason: data.reason }),
 			startedAt: data.started_at,
 			...(data.ended_at === null ? {} : { endedAt: data.ended_at }),
 		});
@@ -189,9 +207,9 @@ export namespace Runs {
 		host.store.write((tx) => {
 			tx.db.run(
 				`INSERT INTO ${TABLE} (id, recipe, recipe_hash, target_kind, target_id, scope_uri, dir,
-				   machine, cwd, runtime, session, inputs, harness, state, started_at, ended_at,
+				   machine, cwd, runtime, session, inputs, harness, state, reason, started_at, ended_at,
 				   updated_at, updated_by)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				[
 					run.id,
 					run.recipe.name,
@@ -207,6 +225,7 @@ export namespace Runs {
 					JSON.stringify(run.inputs),
 					run.harness === undefined ? null : JSON.stringify(run.harness),
 					run.state,
+					run.reason ?? null,
 					run.startedAt,
 					run.endedAt ?? null,
 					new Date().toISOString(),
@@ -236,19 +255,20 @@ export namespace Runs {
 			return tx.afterWrite(TABLE, "update", id);
 		});
 
-	/** A run's new state; `ended` also stamps when it ended. */
+	/** A run's new state and reason. A finished process gets an end timestamp. */
 	export const setState = (
 		host: Store,
 		id: string,
 		state: State,
 		actor: string,
+		reason?: string,
 	): Promise<Result<void>> =>
 		host.store.write((tx) => {
 			const now = new Date().toISOString();
 			tx.db.run(
-				`UPDATE ${TABLE} SET state = ?, ended_at = ?, updated_at = ?, updated_by = ?,
+				`UPDATE ${TABLE} SET state = ?, reason = ?, ended_at = ?, updated_at = ?, updated_by = ?,
 				   version = version + 1 WHERE id = ?`,
-				[state, state === "ended" ? now : null, now, actor, id],
+				[state, reason ?? null, finished(state) ? now : null, now, actor, id],
 			);
 			return tx.afterWrite(TABLE, "update", id);
 		});
@@ -288,7 +308,7 @@ export namespace Runs {
 		const current: Run[] = [];
 		for (const recorded of runs) {
 			if (
-				recorded.state === "ended" ||
+				finished(recorded.state) ||
 				recorded.runtime !== runtime.name ||
 				recorded.session === STARTING
 			) {
@@ -297,7 +317,7 @@ export namespace Runs {
 			}
 			const foreign = recorded.machine !== host.device;
 			const seen = await runtime.get(recorded.session);
-			if (foreign && (!seen.ok || seen.value === "ended")) {
+			if (foreign && (!seen.ok || finished(seen.value.state))) {
 				current.push(recorded);
 				continue;
 			}
@@ -307,16 +327,23 @@ export namespace Runs {
 				if (!moved.ok) return moved;
 			}
 			const run = { ...recorded, machine: host.device };
-			if (seen.value === run.state) {
+			if (seen.value.state === run.state && seen.value.reason === run.reason) {
 				current.push(run);
 				continue;
 			}
-			const written = await setState(host, run.id, seen.value, actor);
+			const written = await setState(
+				host,
+				run.id,
+				seen.value.state,
+				actor,
+				seen.value.reason,
+			);
 			if (!written.ok) return written;
 			current.push({
 				...run,
-				state: seen.value,
-				...(seen.value === "ended"
+				state: seen.value.state,
+				reason: seen.value.reason,
+				...(finished(seen.value.state)
 					? { endedAt: new Date().toISOString() }
 					: {}),
 			});

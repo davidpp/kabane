@@ -83,7 +83,7 @@ const run = (id: string, state: Runs.State): Runs.Run => ({
 	startedAt: at(9, 0).toISOString(),
 });
 
-const BUSY = ["live", "running", "waiting"] as const;
+const BUSY = ["live", "running", "waiting", "error"] as const;
 
 it.each(
 	BUSY.flatMap((state) => Jobs.SESSIONS.map((session) => [session, state])),
@@ -171,6 +171,8 @@ it("tells the human when a run starts waiting and when it finishes, once per cha
 	expect(Jobs.attention(undefined, "live")).toBeUndefined();
 	expect(Jobs.attention("live", "running")).toBeUndefined();
 	expect(Jobs.attention("running", "waiting")).toBe("waiting");
+	expect(Jobs.attention("running", "error")).toBe("error");
+	expect(Jobs.attention("error", "failed")).toBeUndefined();
 	// The next tick sees it still waiting: nothing new.
 	expect(Jobs.attention("waiting", "waiting")).toBeUndefined();
 	expect(Jobs.attention("waiting", "running")).toBeUndefined();

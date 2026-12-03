@@ -179,7 +179,9 @@ export const runsCommand = (
 				? await Runs.reconcile(host, runtime, stored.value, ctx.actor)
 				: ok(stored.value);
 		if (!runs.ok) return host.outcome.failure(runs.error);
-		const shown = runs.value.filter((run) => ended || run.state !== "ended");
+		const shown = runs.value.filter(
+			(run) => ended || !Runs.finished(run.state),
+		);
 		// A target, an issue or a job, shows its short id.
 		const targets = new Map<string, string>();
 		for (const { target } of shown)
@@ -200,7 +202,9 @@ export const runsCommand = (
 		const rows = shown.map((run) => [
 			run.id,
 			...(scope === undefined ? [projectName(host, run.scope)] : []),
-			run.machine === here ? run.state : `${run.state} (on ${run.machine})`,
+			run.machine === here
+				? Runs.describe(run)
+				: `${Runs.describe(run)} (on ${run.machine})`,
 			run.recipe.name,
 			run.target === undefined
 				? "-"

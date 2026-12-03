@@ -213,13 +213,12 @@ it("moves a recipes device's tables, versions, ops and declarations to the jobs 
 		expect(
 			await read<{ n: number }>(`SELECT count(*) AS n FROM ${table}`),
 		).toEqual([{ n: 1 }]);
-	// The history the old names recorded carries on: nothing re-ran; the jobs
-	// module's later migrations run after it.
+	// The renamed modules retain their migration histories and apply newer migrations.
 	expect(
 		await read<{ v: number }>(
 			"SELECT max(version) AS v FROM schema_migrations_jobs_runs",
 		),
-	).toEqual([{ v: 3 }]);
+	).toEqual([{ v: 4 }]);
 	expect(
 		await read<{ v: number }>(
 			"SELECT max(version) AS v FROM schema_migrations_jobs",
@@ -255,7 +254,7 @@ it("moves a recipes device's tables, versions, ops and declarations to the jobs 
 		),
 	).toEqual([
 		{ tbl: "jobs_jobs", module: "jobs", module_schema: 7 },
-		{ tbl: "jobs_runs", module: "jobs-runs", module_schema: 3 },
+		{ tbl: "jobs_runs", module: "jobs-runs", module_schema: 4 },
 	]);
 
 	// The stores read the moved rows.

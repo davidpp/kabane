@@ -39,6 +39,7 @@ export namespace RecipeJobs {
 					runs: runs.value.slice(0, SHOWN_RUNS).map((run) => ({
 						id: run.id,
 						state: run.state,
+						...(run.reason ? { reason: run.reason } : {}),
 						startedAt: run.startedAt,
 						open: attach(run.id),
 					})),

@@ -221,10 +221,59 @@ const jobEnv = ({ task }: Entry) => ({
 	KABANE_JOB_TITLE: task.title,
 });
 
-/**
- * One fire of a job in `root`: the line that says what it did. With `checked`, a tick's due fire,
- * the job's check runs first, and a nonzero exit skips this slot's run.
- */
+/** The decision must use the terminal state observed after any slow preflight checks. */
+const decideFire = async (
+	d: Deps,
+	found: Entry,
+	actor: string,
+): Promise<Result<Jobs.Fire>> => {
+	const runs = await runsOf(d, found, actor);
+	return runs.ok
+		? ok(
+				Jobs.decide(
+					found.job.session,
+					runs.value.filter((run) => run.machine === d.host.device),
+				),
+			)
+		: runs;
+};
+
+const skipped = (short: string, run: Runs.Run): Result<string> =>
+	ok(`${short}: skipped, run ${run.id} is still ${run.state}`);
+
+/** A reason to leave this scheduled fire alone, or no reason to defer it. */
+const preflight = async (
+	d: Deps,
+	found: Entry,
+	actor: string,
+	root: string,
+	fired: () => Promise<Result<void>>,
+): Promise<Result<string | undefined>> => {
+	const { job } = found;
+	if (job.serviceOrigin === undefined && job.check === undefined)
+		return ok(undefined);
+	const short = shortOf(found.task);
+	const before = await decideFire(d, found, actor);
+	if (!before.ok) return before;
+	if (before.value.kind === "skip") return skipped(short, before.value.run);
+	if (job.serviceOrigin !== undefined) {
+		const probe = await Service.probe(job.serviceOrigin);
+		if (!probe.ok)
+			return ok(
+				`${short}: deferred until ${job.serviceOrigin} is reachable; retrying next tick (${probe.error.message})`,
+			);
+	}
+	if (job.check === undefined) return ok(undefined);
+	const failed = await shell(job.check, root, jobEnv(found));
+	if (failed === undefined) return ok(undefined);
+	// The slot is spent: a failing check runs once per scheduled time, not on every tick.
+	const spent = await fired();
+	return spent.ok
+		? ok(`${short}: check exited ${failed.code}, skipped${sayingOf(failed)}`)
+		: spent;
+};
+
+/** Fire the job against the current state of its terminals. */
 const fire = async (
 	d: Deps,
 	ctx: Pick<Extension.Ctx, "actor" | "settings">,
@@ -233,38 +282,17 @@ const fire = async (
 ): Promise<Result<string>> => {
 	const { job, task } = found;
 	const short = shortOf(task);
-	const runs = await runsOf(d, found, ctx.actor);
-	if (!runs.ok) return runs;
-	const here = d.host.device;
-	const decision = Jobs.decide(
-		job.session,
-		runs.value.filter((run) => run.machine === here),
-	);
-	if (decision.kind === "skip")
-		return ok(
-			`${short}: skipped, run ${decision.run.id} is still ${decision.run.state}`,
-		);
 	const fired = () =>
 		Jobs.setFired(d.host, job.taskId, now.toISOString(), ctx.actor);
-	if (checked && job.serviceOrigin !== undefined) {
-		const probe = await Service.probe(job.serviceOrigin);
-		if (!probe.ok)
-			return ok(
-				`${short}: deferred until ${job.serviceOrigin} is reachable; retrying next tick (${probe.error.message})`,
-			);
+	if (checked) {
+		const ready = await preflight(d, found, ctx.actor, root, fired);
+		if (!ready.ok) return ready;
+		if (ready.value !== undefined) return ok(ready.value);
 	}
-	if (checked && job.check !== undefined) {
-		const failed = await shell(job.check, root, jobEnv(found));
-		if (failed !== undefined) {
-			// The slot is spent: a failing check runs once per scheduled time, not on every tick.
-			const spent = await fired();
-			return spent.ok
-				? ok(
-						`${short}: check exited ${failed.code}, skipped${sayingOf(failed)}`,
-					)
-				: spent;
-		}
-	}
+	const latest = await decideFire(d, found, ctx.actor);
+	if (!latest.ok) return latest;
+	const decision = latest.value;
+	if (decision.kind === "skip") return skipped(short, decision.run);
 	const target = {
 		kind: "job",
 		id: task.id,
@@ -692,7 +720,7 @@ const show = async (
 					["RUN", "STATE", "STARTED", "ATTACH"],
 					...recent.map((run) => [
 						run.id,
-						run.state,
+						Runs.describe(run),
 						when(new Date(run.startedAt)),
 						`kabane runs attach ${run.id}`,
 					]),

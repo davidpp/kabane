@@ -300,11 +300,19 @@ export interface Dispatcher {
 }
 
 // A job's run as its runtime last reported it. `waiting` is a session that wants the human.
-export type JobRunState = "live" | "running" | "waiting" | "idle" | "ended";
+export type JobRunState =
+	| "live"
+	| "running"
+	| "waiting"
+	| "idle"
+	| "error"
+	| "failed"
+	| "ended";
 
 export type JobRun = {
 	id: string;
 	state: JobRunState;
+	reason?: string;
 	// ISO timestamp.
 	startedAt: string;
 	// The command that opens the run's session in a terminal, for the human to copy: the board

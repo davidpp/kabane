@@ -772,7 +772,8 @@ Mostly easy to walk back, with one exception: a database opened by this build ha
 					},
 					{
 						id: "01KA0G1E5W2R8P3X6J9K7L4M1C",
-						state: "ended",
+						state: "failed",
+						reason: "exit code 7",
 						startedAt: "2026-11-16T09:00:00.000Z",
 						open: "kabane runs attach 01KA0G1E5W2R8P3X6J9K7L4M1C",
 					},

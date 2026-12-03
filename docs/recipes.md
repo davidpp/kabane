@@ -189,11 +189,14 @@ Program Status Protocol; kabane never guesses a state from the screen:
 | `running` | the agent is working |
 | `waiting` | the agent is blocked on you: a permission or a question in the terminal. Answer it with `runs send <id> <text>`, or `runs attach <id>` to see it first |
 | `idle` | the agent's turn ended and the program is still open |
-| `ended` | the program exited, or the terminal is gone |
+| `error` | the harness reported an error while its terminal remains open. Its message appears beside the state when available. Inspect the run with `runs read` or `runs attach`. |
+| `failed` | the process exited unsuccessfully, was signaled, or lost its terminal holder. Use `runs --ended` to see its reason. |
+| `ended` | the program ended normally, was stopped intentionally, or the terminal is gone |
 
 Any program can report its own state, a script set as `jobs.harness` included: it runs
 `printf '\033]7501;state=working:app=my-agent\033\\'`, with `state` one of `working`, `blocked`,
-`idle`, `done` or `error`. `blocked` shows `waiting`; `idle`, `done` and `error` show `idle`.
+`idle`, `done` or `error`. `blocked` shows `waiting`; `idle` and `done` show `idle`.
+If the harness only prints an error banner, compare `hc get --json <terminal>` (the program’s reported status) with `hc read <terminal>` (its screen).
 
 **A Claude Code run that stays `live`.** Claude Code reports OSC 7501 itself, but only when the
 terminal answers its startup probe within 2 seconds. When its startup keeps it busy longer than
@@ -257,7 +260,8 @@ of runs with these fields:
 | `session` | the runtime's own handle for it: for `hc`, the terminal's name |
 | `inputs` | the input values the run started with |
 | `harness` | the command the run started, as a list, without the prompt; absent on a run recorded before kabane kept it |
-| `state` | `live`, `running`, `waiting`, `idle` or `ended` |
+| `state` | `live`, `running`, `waiting`, `idle`, `error`, `failed` or `ended` |
+| `reason` | the harness error message or process failure detail, when available |
 | `startedAt`, `endedAt` | ISO timestamps; `endedAt` once the run has ended |
 
 ## On the board
@@ -270,9 +274,11 @@ each state from the terminal, as `kabane runs` does, and draws it this way:
 | `running` | in flight, with a spinner: the issue's row shows the recipe's name and the state, and its header also shows the run's inputs, its machine and `kabane runs attach <id>` to copy |
 | `live` | in flight with no status reported, since the program has said neither that it works nor that it waits: no spinner and no pause. The issue's row shows `◌ <recipe> · no status reported · live`, and its header also shows the run's inputs, its machine and `kabane runs attach <id>` to copy |
 | `waiting` | paused, with no spinner: the issue's row shows `⏸ <recipe> · paused` and the state, and its header also shows the run's inputs, its machine and `kabane runs attach <id>` to copy. The agent waits on you: answer it with `kabane runs attach <id>` |
+| `error` | paused on a reported error. The detail header includes the message and attach command. |
+| `failed` | a failed process in the issue log, with its reason when available. |
 | `idle`, `ended` | finished: no badge on the row or line in the header. `kabane runs --ended` says which of the two it is |
 
-Every run in flight (`live`, `running` or `waiting`) is listed, and the newest finished ones (`idle` or
+Every run still active or needing attention (`live`, `running`, `waiting` or `error`) is listed, and the newest finished ones (`idle`, `failed` or
 `ended`) up to ten runs in all. A run with no target is not on the board: `kabane runs` lists
 it. A job's run is on the board's Jobs tab, under its job (below).
 
@@ -376,7 +382,7 @@ it was added. A tick that comes late fires a job once, however many times it was
 like `job run`:
 
 1. reads the job's runs on this device from their terminals;
-2. skips the job when one is `live`, `running` or `waiting`, and says so; the job stays due for
+2. skips the job when one is `live`, `running`, `waiting` or `error`, and says so; the job stays due for
    the next tick;
 3. on a scheduled fire, waits for the job’s configured HTTPS service as described below, then
    runs the job's shell check when it has one. When the check fails,
@@ -473,7 +479,7 @@ replacing any edits.
 
 `jobs.onAttention` is a shell command that `job tick` runs when a job's run needs you: once
 when it starts waiting on you (a permission, a question, a trust dialog), and once when it
-finishes (`idle` or `ended`). A run still waiting at the next tick does not run it again; one
+finishes (`idle` or `ended`) or reports an error (`error` or `failed`). A run still waiting at the next tick does not run it again; one
 that waits again after it went back to work does. Only the newest run of each job on this
 machine counts, paused jobs included. Unset, the default, nothing runs.
 
@@ -484,8 +490,8 @@ The command runs with `sh -c` in the run's folder, with these environment variab
 | `KABANE_JOB` | the job's short id (`JCAB-600`) |
 | `KABANE_JOB_TITLE` | the job's title |
 | `KABANE_RUN` | the run's id |
-| `KABANE_RUN_STATE` | `waiting`, `idle` or `ended` |
-| `KABANE_ATTENTION` | `waiting`, or `finished` for `idle` and `ended` |
+| `KABANE_RUN_STATE` | `waiting`, `idle`, `ended`, `error` or `failed` |
+| `KABANE_ATTENTION` | `waiting`, `finished` for `idle` and `ended`, or `error` for `error` and `failed` |
 | `KABANE_FOLDER` | the folder the run started in |
 | `KABANE_ATTACH` | the command that opens its session: `kabane runs attach <run id>` |
 
