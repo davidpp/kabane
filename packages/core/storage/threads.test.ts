@@ -191,3 +191,22 @@ it("keeps an attribute core declares nothing about, and gives declared ones thei
 	expect(edited?.updatedBy).toBe("kabane://actor/human/ann");
 	expect(must(await Planner.getThread(base, "missing"))).toBeNull();
 });
+
+it.each([
+	["tags", "["],
+	["tags", '"not an array"'],
+	["verification", "{"],
+	["scope_refs", "{"],
+])("returns a storage error for invalid %s JSON %s", async (key, value) => {
+	const base = await seed();
+	const [plain] = must(await Planner.searchThreads(base, "Defaults"));
+	if (!plain) throw new Error("missing seeded thread");
+	must(
+		await withDb(base, (db) =>
+			RecordWrite.setAttribute(db, plain.id, key, value),
+		),
+	);
+	const result = await Planner.getThread(base, plain.id);
+	expect(result.ok).toBe(false);
+	if (!result.ok) expect(result.error.message).toContain(key);
+});

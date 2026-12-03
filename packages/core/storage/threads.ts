@@ -13,6 +13,7 @@ import {
 	type AttributeRow,
 	type Thread,
 	type ThreadRow,
+	TaskSchema,
 	type TaskQuery,
 	type TaskState,
 } from "../schemas";
@@ -45,6 +46,14 @@ const latestWriter = (
 	return writes[0]?.by ?? null;
 };
 
+// These three accessors decode stored JSON. Validate it within the database read so a
+// bad synced value returns a Result error before a CLI command or board view renders it.
+const jsonAttributes = [
+	["tags", TaskSchema.shape.tags],
+	["scope_refs", TaskSchema.shape.scopeRefs],
+	["verification", TaskSchema.shape.verification],
+] as const;
+
 const threadOf = (
 	row: ThreadRow,
 	attributes: readonly AttributeRow[],
@@ -52,6 +61,17 @@ const threadOf = (
 	const live: Record<string, string> = Object.create(null);
 	for (const a of attributes)
 		if (a.removed_at === null && a.value !== null) live[a.key] = a.value;
+	for (const [key, schema] of jsonAttributes) {
+		const value = live[key];
+		if (!value) continue;
+		try {
+			schema.parse(JSON.parse(value));
+		} catch (cause) {
+			throw new Error(`Invalid ${key} attribute on thread ${row.id}`, {
+				cause,
+			});
+		}
+	}
 	const updatedAt = [
 		row.updated_at,
 		row.state_updated_at,
