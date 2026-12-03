@@ -218,6 +218,6 @@ export const main = async (argv: string[]): Promise<number> => {
 	const json = argv.includes("--json");
 	const args = argv.filter((a) => a !== "--json");
 	const outcome = await run(args);
-	print(outcome, json);
+	await print(outcome, json);
 	return outcome.exitCode;
 };
