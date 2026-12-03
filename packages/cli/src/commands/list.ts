@@ -71,6 +71,7 @@ export const list: Command = {
 			limit,
 		});
 		if (!threads.ok) return failure(threads.error);
-		return success(threads.value.map(taskOf), formatTaskList(threads.value));
+		const tasks = threads.value.map(taskOf);
+		return success(tasks, formatTaskList(tasks));
 	},
 };

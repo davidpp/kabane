@@ -41,9 +41,7 @@ export const search: Command = {
 			limit: limitRaw ? Number(limitRaw) : undefined,
 		});
 		if (!threads.ok) return failure(threads.error);
-		return success(
-			threads.value.map(taskOf),
-			formatTaskList(threads.value, `No tasks match "${query}".`),
-		);
+		const tasks = threads.value.map(taskOf);
+		return success(tasks, formatTaskList(tasks, `No tasks match "${query}".`));
 	},
 };

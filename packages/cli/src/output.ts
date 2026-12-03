@@ -8,10 +8,6 @@
 import {
 	DEFAULT_ENTRY_KIND,
 	Deadline,
-	err,
-	ok,
-	Planner,
-	type Result,
 	Runtime,
 	type Task,
 	type Thread,
@@ -51,33 +47,21 @@ const PRIORITY_ICONS: Record<TaskPriority, string> = {
 const displayId = (task: Pick<Task, "id" | "shortId">): string =>
 	task.shortId ?? task.id;
 
-const formatTaskLine = (task: Thread): string => {
-	const due = ThreadAttr.deadline(task);
+export const formatTaskLine = (task: Task): string => {
+	const due = task.deadline;
 	const deadline = due ? ` 📅 ${Deadline.format(due, Runtime.timezone())}` : "";
-	const tagList = ThreadAttr.tags(task);
+	const tagList = task.tags;
 	const tags = tagList.length > 0 ? ` [${tagList.join(", ")}]` : "";
 	const assignee = task.assignee ? ` @${task.assignee}` : "";
-	const review = ThreadAttr.needsReview(task) ? " 👀" : "";
+	const review = task.needsReview ? " 👀" : "";
 	const subtask = task.parentTaskId ? " ↳" : "";
 	const kind = KIND_ICONS[task.kind] ?? `${task.kind} `;
 	const state = task.state ? STATE_ICONS[task.state] : "·";
-	return `${subtask}${state} ${PRIORITY_ICONS[ThreadAttr.priority(task)]} ${kind}${displayId(task)}  ${task.title}${assignee}${review}${deadline}${tags}`;
-};
-
-/** The line for a task a command just wrote, read back as its thread. */
-export const writtenLine = async (
-	store: string,
-	id: string,
-): Promise<Result<string>> => {
-	const thread = await Planner.getThread(store, id);
-	if (!thread.ok) return thread;
-	return thread.value
-		? ok(formatTaskLine(thread.value))
-		: err(new Error(`No task found: ${id}`));
+	return `${subtask}${state} ${PRIORITY_ICONS[task.priority]} ${kind}${displayId(task)}  ${task.title}${assignee}${review}${deadline}${tags}`;
 };
 
 export const formatTaskList = (
-	tasks: Thread[],
+	tasks: Task[],
 	empty = "No tasks found.",
 ): string =>
 	tasks.length === 0 ? empty : tasks.map(formatTaskLine).join("\n");

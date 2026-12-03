@@ -17,7 +17,7 @@ import {
 	usage,
 } from "@kabane/extension";
 import { type Command, resolveScopeUri } from "../context";
-import { writtenLine } from "../output";
+import { formatTaskLine } from "../output";
 import { responseFormat } from "../response-format";
 
 export const add: Command = {
@@ -75,11 +75,9 @@ export const add: Command = {
 				? conciseSuccess(receipt.value)
 				: failure(receipt.error);
 		}
-		const line = await writtenLine(ctx.store, created.value.id);
-		if (!line.ok) return failure(line.error);
 		return success(
 			created.value,
-			`${existed ? "= Already there" : "✓ Created"} ${line.value}`,
+			`${existed ? "= Already there" : "✓ Created"} ${formatTaskLine(created.value)}`,
 		);
 	},
 };

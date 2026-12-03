@@ -18,7 +18,7 @@ import {
 	usage,
 } from "@kabane/extension";
 import type { Command } from "../context";
-import { writtenLine } from "../output";
+import { formatTaskLine } from "../output";
 import { responseFormat } from "../response-format";
 
 const nothingToChange = (update: TaskUpdate): boolean =>
@@ -99,9 +99,7 @@ export const edit: Command = {
 		if (!updated.value) return failure(`No task found: ${input}`);
 		const claim = await claimOf(ctx.store, resolved.value, update, ctx.actor);
 		if (!claim.ok) return failure(claim.error);
-		const line = await writtenLine(ctx.store, updated.value.id);
-		if (!line.ok) return failure(line.error);
-		const lines = [`✏️  Updated ${line.value}`];
+		const lines = [`✏️  Updated ${formatTaskLine(updated.value)}`];
 		if (claim.value.claimedBy !== undefined)
 			lines.push(claimLine(claim.value.claimedBy, ctx.actor));
 		return success({ ...updated.value, ...claim.value }, lines.join("\n"));
