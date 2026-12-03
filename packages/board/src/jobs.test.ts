@@ -1,25 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import type { Task } from "@kabane/core";
+import type { Thread } from "@kabane/core";
 import type { JobFacts } from "@kabane/extension";
 import { BoardJobs } from "./jobs";
 import { BoardNav } from "./nav";
+import { Fixtures } from "./stories/fixtures";
 import { BoardTabs } from "./tabs";
 
-const job = (id: string, over: Partial<Task> = {}): Task => ({
-	id,
-	shortId: id.toUpperCase(),
-	title: `Job ${id}`,
-	kind: "job",
-	state: "next",
-	priority: "normal",
-	provenance: { source: "human", discoveredAt: "2026-11-16T00:00:00.000Z" },
-	needsReview: false,
-	tags: [],
-	scopeUri: "kabane://scope/second-brain",
-	createdAt: "2026-11-16T00:00:00.000Z",
-	updatedAt: "2026-11-16T00:00:00.000Z",
-	...over,
-});
+const job = (id: string, over: Fixtures.TaskInput = {}): Thread =>
+	Fixtures.task({
+		id,
+		shortId: id.toUpperCase(),
+		title: `Job ${id}`,
+		kind: "job",
+		state: "next",
+		priority: "normal",
+		scopeUri: "kabane://scope/second-brain",
+		createdAt: "2026-11-16T00:00:00.000Z",
+		updatedAt: "2026-11-16T00:00:00.000Z",
+		...over,
+	});
 
 const NOW = Date.parse("2026-11-17T06:00:00.000Z");
 

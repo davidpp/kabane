@@ -1,4 +1,4 @@
-import { Planner, type TaskState } from "@kabane/core";
+import { Planner, type TaskState, taskOf } from "@kabane/core";
 import {
 	conciseSuccess,
 	failure,
@@ -36,14 +36,14 @@ export const search: Command = {
 			return page.ok ? conciseSuccess(page.value) : failure(page.error);
 		}
 		const limitRaw = flagString(args, "limit");
-		const tasks = await Planner.searchTasks(ctx.store, query, {
+		const threads = await Planner.searchThreads(ctx.store, query, {
 			...opts,
 			limit: limitRaw ? Number(limitRaw) : undefined,
 		});
-		if (!tasks.ok) return failure(tasks.error);
+		if (!threads.ok) return failure(threads.error);
 		return success(
-			tasks.value,
-			formatTaskList(tasks.value, `No tasks match "${query}".`),
+			threads.value.map(taskOf),
+			formatTaskList(threads.value, `No tasks match "${query}".`),
 		);
 	},
 };

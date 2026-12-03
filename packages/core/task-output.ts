@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { err, ok, type Result } from "./result";
-import type { Task } from "./schemas";
+import { type Task, type Thread, ThreadAttr } from "./schemas";
 
 export const ResponseFormatSchema = z.enum(["concise", "full"]);
 export const QUEUE_BYTES = 16 * 1024;
@@ -145,6 +145,31 @@ export const taskReceipt = (
 	}
 	return err(new Error(IDENTITY_ERROR));
 };
+
+/**
+ * The 1.x task a thread reads as, for every output that shows one: the same
+ * keys, in the same order, with the same values the `tasks` view gives.
+ */
+export const taskOf = (thread: Thread): Task => ({
+	...taskIdentity({ ...thread, priority: ThreadAttr.priority(thread) }),
+	description: thread.description,
+	scopeRefs: ThreadAttr.scopeRefs(thread),
+	deadline: ThreadAttr.deadline(thread),
+	deferUntil: ThreadAttr.deferUntil(thread),
+	completedAt: ThreadAttr.completedAt(thread),
+	provenance: ThreadAttr.provenance(thread),
+	confidence: ThreadAttr.confidence(thread),
+	parentTaskId: thread.parentTaskId,
+	projectId: ThreadAttr.projectId(thread),
+	needsReview: ThreadAttr.needsReview(thread),
+	reviewedAt: ThreadAttr.reviewedAt(thread),
+	reviewedBy: ThreadAttr.reviewedBy(thread),
+	verification: ThreadAttr.verification(thread),
+	tags: ThreadAttr.tags(thread),
+	context: ThreadAttr.context(thread),
+	updatedBy: thread.updatedBy,
+	version: thread.version,
+});
 
 export const QUEUE_OMISSIONS = [
 	"description",

@@ -17,10 +17,11 @@ import {
 	CONTEXT_SECTIONS,
 	DEFAULT_ENTRY_KIND,
 	TASK_STATE_DISPLAY,
-	type Task,
 	type TaskContextRef,
 	type TaskEntry,
 	type TaskLink,
+	type Thread,
+	ThreadAttr,
 	type WorkRef,
 } from "@kabane/core";
 import { parseDecisionBody } from "@kabane/questions";
@@ -141,7 +142,7 @@ export namespace DetailModel {
 	 * reads by its declared label (`kindLabel`, BoardData.DetailRecords), lowercased as the state is.
 	 */
 	export const summary = (
-		task: Task,
+		task: Thread,
 		kindLabel: string = task.kind,
 	): SummaryPart[] => {
 		const parts: SummaryPart[] = task.state
@@ -152,12 +153,13 @@ export namespace DetailModel {
 					},
 				]
 			: [];
-		if (task.priority !== "normal")
-			parts.push({ text: task.priority, request: false });
+		const priority = ThreadAttr.priority(task);
+		if (priority !== "normal") parts.push({ text: priority, request: false });
 		parts.push({ text: kindLabel.toLowerCase(), request: false });
 		if (task.assignee)
 			parts.push({ text: `@${task.assignee}`, request: false });
-		if (task.needsReview) parts.push({ text: "needs review", request: true });
+		if (ThreadAttr.needsReview(task))
+			parts.push({ text: "needs review", request: true });
 		return parts;
 	};
 
@@ -344,7 +346,7 @@ export namespace DetailModel {
 	const linkKey = (group: RelationGroup, taskId: string): string =>
 		`link:${group}:${taskId}`;
 
-	const issueLine = (task: Task, key: string): SubtaskLine => {
+	const issueLine = (task: Thread, key: string): SubtaskLine => {
 		const done = task.state === "done";
 		const cancelled = task.state === "cancelled";
 		return {

@@ -7,7 +7,7 @@ import type {
 	CopilotElicitationAnswer,
 	CopilotFormField,
 } from "@kabane/acp/form-field";
-import { ok, type Result, type Task } from "@kabane/core";
+import { ok, type Result, type Thread } from "@kabane/core";
 import type {
 	ActivityCard,
 	ActivitySource,
@@ -224,7 +224,7 @@ export interface Announcer {
 // resolved the id, so the board gets the task itself, whose scope and kind say which filters must
 // widen to hold it. Each one lands the way `enter` on its row would (BoardNav.openTask).
 export type OpenRequests = {
-	subscribe(open: (task: Task) => void): () => void;
+	subscribe(open: (task: Thread) => void): () => void;
 };
 
 export const noActivity: ActivitySource = {

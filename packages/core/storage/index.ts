@@ -22,6 +22,7 @@ import { Planner as TaskLinks } from "./task-links";
 import { Planner as TaskPages } from "./task-pages";
 import { Planner as TaskReceipts } from "./task-receipts";
 import { Planner as Tasks } from "./tasks";
+import { Planner as Threads } from "./threads";
 import { Planner as UpstreamLinks } from "./upstream-links";
 import { Planner as WorkLogs } from "./work-logs";
 
@@ -51,6 +52,11 @@ export const Planner = {
 	queryTaskPage: TaskPages.queryTaskPage,
 	searchTaskPage: TaskPages.searchTaskPage,
 	getTodayPages: TaskPages.getTodayPages,
+	// Threads and their attributes, read from the record (the client read)
+	getThread: Threads.getThread,
+	getThreads: Threads.getThreads,
+	queryThreads: Threads.queryThreads,
+	searchThreads: Threads.searchThreads,
 	// Task Links
 	matchingState: Conditions.matchingState,
 	isReady: Conditions.isReady,

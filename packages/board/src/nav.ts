@@ -3,7 +3,13 @@
 // over key-injection frame tests). app.tsx owns the single useKeyboard handler and runs the Effects
 // these return; it never mutates board state directly.
 import type { CopilotElicitationAnswer } from "@kabane/acp/form-field";
-import { type ItemKind, type Task, type TaskState } from "@kabane/core";
+import {
+	type ItemKind,
+	type TaskState,
+	type TaskUpdate,
+	type Thread,
+	ThreadAttr,
+} from "@kabane/core";
 import type { CopilotShortcut, TriggerDescriptor } from "@kabane/extension";
 import { CardTab } from "./card-tab";
 import { BoardChecklist } from "./checklist";
@@ -237,7 +243,7 @@ export namespace BoardNav {
 	// Reverse patch — the subset of task fields any board mutation can change. Applied verbatim through
 	// Planner.updateTask to walk a task back to its pre-mutation values.
 	// `state: null` walks a thread that had none back to none.
-	type UndoPatch = Partial<Pick<Task, "needsReview" | "verification">> & {
+	type UndoPatch = Partial<Pick<TaskUpdate, "needsReview" | "verification">> & {
 		state?: TaskState | null;
 	};
 	// One entry on the undo stack: the reverse patch plus the copy the footer flashes on undo.
@@ -299,7 +305,7 @@ export namespace BoardNav {
 	// A single rendered line: a top-level task (depth 0) or one of its subtasks (depth 1). `hasChildren`
 	// and `expanded` drive the tree caret; `parentId` lets `h` on a child jump to its parent.
 	export type VisibleRow = {
-		task: Task;
+		task: Thread;
 		depth: 0 | 1;
 		parentId: string | null;
 		hasChildren: boolean;
@@ -1130,7 +1136,7 @@ export namespace BoardNav {
 
 	// The reverse entry for a state change: restore the task's pre-mutation state. Shared by the
 	// GTD shift (`[`/`]`), the direct jumps (`n`/`s`/`x`), and `d` — all reverse to `{ state }`.
-	const stateUndoEntry = (task: Task): UndoEntry => {
+	const stateUndoEntry = (task: Thread): UndoEntry => {
 		const sid = shortId(task);
 		return {
 			id: task.id,
@@ -1159,7 +1165,7 @@ export namespace BoardNav {
 		search.mode === "off" ? "" : search.query.toLowerCase();
 
 	// Case-insensitive substring match over shortId + title — the two things David scans for.
-	const matchesQuery = (task: Task, query: string): boolean =>
+	const matchesQuery = (task: Thread, query: string): boolean =>
 		task.title.toLowerCase().includes(query) ||
 		shortId(task).toLowerCase().includes(query);
 
@@ -1179,8 +1185,8 @@ export namespace BoardNav {
 
 	// The row half. Only `review` narrows rows — by the flag, wherever it sits, parents and subtasks
 	// alike; `open`/`done` are settled a section at a time above.
-	const taskInStatus = (task: Task, status: StatusFilter): boolean =>
-		status !== "review" || task.needsReview;
+	const taskInStatus = (task: Thread, status: StatusFilter): boolean =>
+		status !== "review" || ThreadAttr.needsReview(task);
 
 	// A section paired with its filtered, flattened rows — what board.tsx renders section-by-section.
 	// Concatenating the groups' rows in order IS visibleRows, so the renderer's running row index stays
@@ -1213,7 +1219,7 @@ export namespace BoardNav {
 		// visible, forced open).
 		const matches =
 			query !== "" || status === "review" || decisions !== undefined
-				? (task: Task): boolean =>
+				? (task: Thread): boolean =>
 						taskInStatus(task, status) &&
 						(query === "" || matchesQuery(task, query)) &&
 						(decisions === undefined || (decisions.get(task.id) ?? 0) > 0)
@@ -1232,7 +1238,7 @@ export namespace BoardNav {
 	const treeRows = (
 		row: BoardData.BoardRow,
 		expanded: ReadonlySet<string>,
-		matches: ((task: Task) => boolean) | null,
+		matches: ((task: Thread) => boolean) | null,
 	): VisibleRow[] => {
 		const { task, children } = row;
 		if (!matches) return parentRows(row, expanded.has(task.id) ? children : []);
@@ -1247,7 +1253,7 @@ export namespace BoardNav {
 	// A top-level row and the subtasks `shown` under it, its caret open while any are.
 	const parentRows = (
 		{ task, children, kindLabel }: BoardData.BoardRow,
-		shown: readonly Task[],
+		shown: readonly Thread[],
 	): VisibleRow[] => [
 		{
 			task,
@@ -1284,14 +1290,17 @@ export namespace BoardNav {
 		rows[0]?.task.id ?? null;
 
 	// A task's shortId, or its id's head when it has none or is not loaded.
-	export const shortIdOf = (task: Task | undefined, id: string): string =>
+	export const shortIdOf = (task: Thread | undefined, id: string): string =>
 		task?.shortId ?? id.slice(0, 8);
 
-	const shortId = (task: Task): string => shortIdOf(task, task.id);
+	const shortId = (task: Thread): string => shortIdOf(task, task.id);
 
 	// Find a task anywhere in the board (top-level or subtask) by id — the detail view's action target,
 	// which may be a subtask and isn't addressable by the board's selection.
-	export const taskById = (state: BoardState, id: string): Task | undefined => {
+	export const taskById = (
+		state: BoardState,
+		id: string,
+	): Thread | undefined => {
 		for (const section of state.sections) {
 			for (const { task, children } of section.rows) {
 				if (task.id === id) return task;
@@ -1419,7 +1428,7 @@ export namespace BoardNav {
 	// `]`). Progression order is independent of the section display order.
 	const shiftState = (
 		state: BoardState,
-		task: Task | undefined,
+		task: Thread | undefined,
 		delta: number,
 	): { state: BoardState; effect: Effect } => {
 		if (!task) return { state, effect: NONE };
@@ -1445,7 +1454,7 @@ export namespace BoardNav {
 	// past-tense word for cancel.
 	const jumpState = (
 		state: BoardState,
-		task: Task | undefined,
+		task: Thread | undefined,
 		target: TaskState,
 		verb: string,
 	): { state: BoardState; effect: Effect } => {
@@ -1464,7 +1473,7 @@ export namespace BoardNav {
 	// `d`: close the task in hand as done, on the board's row and in its detail alike.
 	const markDone = (
 		state: BoardState,
-		task: Task | undefined,
+		task: Thread | undefined,
 	): { state: BoardState; effect: Effect } => {
 		if (!task) return { state, effect: NONE };
 		return {
@@ -1481,10 +1490,10 @@ export namespace BoardNav {
 	// task carries no review flag — there is nothing to clear.
 	const reviewTask = (
 		state: BoardState,
-		task: Task | undefined,
+		task: Thread | undefined,
 	): { state: BoardState; effect: Effect } => {
 		if (!task) return { state, effect: NONE };
-		if (!task.needsReview) {
+		if (!ThreadAttr.needsReview(task)) {
 			return {
 				state,
 				effect: {
@@ -1494,7 +1503,7 @@ export namespace BoardNav {
 			};
 		}
 		const sid = shortId(task);
-		const priorVerification = task.verification;
+		const priorVerification = ThreadAttr.verification(task);
 		const entry: UndoEntry = {
 			id: task.id,
 			shortId: sid,
@@ -1616,7 +1625,7 @@ export namespace BoardNav {
 	 */
 	export const widenFor = (
 		state: BoardState,
-		task: Pick<Task, "scopeUri" | "kind">,
+		task: Pick<Thread, "scopeUri" | "kind">,
 		scopeUri: string | undefined,
 	): BoardState => {
 		const scoped = state.scoped && task.scopeUri === scopeUri;
@@ -1682,7 +1691,7 @@ export namespace BoardNav {
 		return { ...next, selectedId: nearestSurvivor(oldRows, newRows, oldIndex) };
 	};
 
-	// FTS tier-2 merge: splice tasks from Planner.searchTasks into their state's section as extra
+	// FTS tier-2 merge: splice threads from Planner.searchThreads into their state's section as extra
 	// flat rows (no subtask fetch — FTS results are a ranked list, not a tree). Dedupes by id against
 	// already-loaded rows. Stale-query guard: if the board's active query has moved on since the FTS
 	// call fired, the merge no-ops (the classic async-race; pure fn so the test is trivial). Sections
@@ -1691,7 +1700,7 @@ export namespace BoardNav {
 	export const withSearchResults = (
 		state: BoardState,
 		answeredQuery: string,
-		tasks: Task[],
+		tasks: Thread[],
 	): BoardState => {
 		// Stale guard: the board has moved on; drop the response.
 		if (activeQuery(state.search) !== answeredQuery.toLowerCase()) return state;
@@ -1706,7 +1715,7 @@ export namespace BoardNav {
 		}
 
 		// Group new tasks by section for placement: their state's, or the stateless one.
-		const newByState = new Map<BoardData.SectionKey, Task[]>();
+		const newByState = new Map<BoardData.SectionKey, Thread[]>();
 		for (const task of tasks) {
 			if (existingIds.has(task.id)) continue;
 			const key = BoardData.sectionOf(task);
@@ -2462,7 +2471,7 @@ export namespace BoardNav {
 	// other key.
 	const reduceStateKey = (
 		state: BoardState,
-		task: Task | undefined,
+		task: Thread | undefined,
 		key: KeyInput,
 	): { state: BoardState; effect: Effect } | null => {
 		switch (key.name) {
@@ -2484,7 +2493,7 @@ export namespace BoardNav {
 	const reduceInHandKey = (
 		state: BoardState,
 		id: string,
-		task: Task | undefined,
+		task: Thread | undefined,
 		key: KeyInput,
 	): { state: BoardState; effect: Effect } | null => {
 		switch (key.name) {

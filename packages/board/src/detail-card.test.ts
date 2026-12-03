@@ -1,27 +1,25 @@
-// A card without a tab, acted on from its task's detail through the reducer the keyboard drives:
-// `X` stops it while `x` still cancels the task, and its other actions answer only where the
-// detail has no key of its own.
 import { describe, expect, it } from "bun:test";
-import { TASK_STATE_DISPLAY, type Task } from "@kabane/core";
+import { TASK_STATE_DISPLAY, type Thread } from "@kabane/core";
 import type { ActivityCard } from "@kabane/extension";
 import { DetailCard } from "./detail-card";
 import { Keymap } from "./keymap";
 import { BoardNav } from "./nav";
+// A card without a tab, acted on from its task's detail through the reducer the keyboard drives:
+// `X` stops it while `x` still cancels the task, and its other actions answer only where the
+// detail has no key of its own.
+import { Fixtures } from "./stories/fixtures";
 import { BoardTabs } from "./tabs";
 
-const TASK: Task = {
+const TASK: Thread = Fixtures.task({
 	id: "01H000000000000000000000AA",
 	shortId: "MILL-1",
 	title: "A task",
 	kind: "issue",
 	state: "in_progress",
 	priority: "normal",
-	provenance: { source: "human", discoveredAt: "2026-10-10T00:00:00.000Z" },
-	needsReview: false,
-	tags: [],
 	createdAt: "2026-10-10T00:00:00.000Z",
 	updatedAt: "2026-10-10T00:00:00.000Z",
-};
+});
 
 const STOP = { id: "stop", key: "x", label: "stop" };
 

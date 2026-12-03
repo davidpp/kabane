@@ -2,7 +2,7 @@
 // (`esc` widens to all scopes) and open on the issue the host named, the issues the host asks it to
 // open later, a 5s poll that keeps it fresh, the reload a write asks for, and the FTS search merged
 // into the rows. Selection survives every reload by task id (BoardNav.withSections).
-import type { Task } from "@kabane/core";
+import type { Thread } from "@kabane/core";
 import type { ActivitySource, JobSource } from "@kabane/extension";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -28,7 +28,7 @@ export type BoardFeed = {
 	// In-flight host cards and awaiting-input questions, refreshed by the same poll as the board data. A
 	// failed activity read keeps the previous map — the board is a glance surface, badges degrade quietly.
 	activity: BoardActivity.ActivityMap;
-	// Task ids pointing at an external issue, refreshed by the same poll. Degrades the same way the
+	// Thread ids pointing at an external issue, refreshed by the same poll. Degrades the same way the
 	// activity map does: a failed read keeps the last-good set rather than un-glyphing every row.
 	linked: ReadonlySet<string>;
 	// Why the first load failed; `retry` loads again.
@@ -291,7 +291,7 @@ export const useOpenRequests = (
 	reload: (s: BoardNav.BoardState) => Promise<void>,
 ): void => {
 	const openRequested = useCallback(
-		(task: Task): void => {
+		(task: Thread): void => {
 			const current = ref.current;
 			if (!current) return;
 			const widened = BoardNav.widenFor(

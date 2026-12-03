@@ -6,17 +6,17 @@
 import { afterAll, beforeAll, expect, it } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ok, Planner, type Task } from "@kabane/core";
+import { ok, Planner, type Thread } from "@kabane/core";
 import type { JobSource } from "@kabane/extension";
 import { App } from "./app";
 import { noActivity, type OpenRequests } from "./ports";
 import { dropDb, freshDb } from "./test-db";
-import { pumpUntil, renderTest } from "./testing";
+import { addThread, pumpUntil, renderTest } from "./testing";
 
 const BASE = join(tmpdir(), `kabane-board-requests-${crypto.randomUUID()}`);
 const HERE = "jake://scope/here";
 
-let elsewhere: Task;
+let elsewhere: Thread;
 
 beforeAll(async () => {
 	await freshDb(BASE);
@@ -27,20 +27,18 @@ beforeAll(async () => {
 		scopeUri: HERE,
 	});
 	if (!local.ok) throw local.error;
-	const filed = await Planner.addTask(BASE, {
+	elsewhere = await addThread(BASE, {
 		title: "Shipped in another project",
 		kind: "issue",
 		state: "done",
 		scopeUri: "jake://scope/there",
 	});
-	if (!filed.ok) throw filed.error;
-	elsewhere = filed.value;
 });
 
 afterAll(() => dropDb(BASE));
 
 it("opens a done issue from another scope over a search being typed, and esc lands on its row", async () => {
-	let open: ((task: Task) => void) | undefined;
+	let open: ((task: Thread) => void) | undefined;
 	let unsubscribed = false;
 	const requests: OpenRequests = {
 		subscribe: (listener) => {

@@ -4,11 +4,11 @@
 //
 // A job is an item of kind `job` in core, so its detail is the tracker's detail view; only the
 // schedule and the runs, which an issue has no equivalent of, are drawn by the tab (jobs-view.tsx).
-import { ScopeUri, type Task } from "@kabane/core";
+import { ScopeUri, type Thread } from "@kabane/core";
 import type { JobFacts, JobRunState } from "@kabane/extension";
 
 export namespace BoardJobs {
-	export type Job = { task: Task; facts?: JobFacts };
+	export type Job = { task: Thread; facts?: JobFacts };
 
 	export type Jobs = {
 		// Open jobs, by scope, oldest first within it.
@@ -20,7 +20,7 @@ export namespace BoardJobs {
 	export const NONE: Jobs = { list: [], selectedId: null };
 
 	/** Paused is the item parked in someday; any other open state runs on its schedule. */
-	export const paused = (task: Task): boolean => task.state === "someday";
+	export const paused = (task: Thread): boolean => task.state === "someday";
 
 	/**
 	 * A scope's name as a human reads it: the last part of the folder its jobs run in on this
