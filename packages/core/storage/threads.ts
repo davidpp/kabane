@@ -7,7 +7,7 @@
  */
 
 import type { Db } from "../db/port";
-import type { Result } from "../result";
+import { type Result, trySync } from "../result";
 import { withDb } from "../runtime";
 import {
 	type AttributeRow,
@@ -64,13 +64,9 @@ const threadOf = (
 	for (const [key, schema] of jsonAttributes) {
 		const value = live[key];
 		if (!value) continue;
-		try {
-			schema.parse(JSON.parse(value));
-		} catch (cause) {
-			throw new Error(`Invalid ${key} attribute on thread ${row.id}`, {
-				cause,
-			});
-		}
+		const json = trySync((): unknown => JSON.parse(value));
+		if (!json.ok || !schema.safeParse(json.value).success)
+			throw new Error(`Invalid ${key} attribute on thread ${row.id}`);
 	}
 	const updatedAt = [
 		row.updated_at,
