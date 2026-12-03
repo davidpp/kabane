@@ -3,7 +3,7 @@
 // stays: the drift guard below fails the gate then, context by context. The rest pins what the
 // registry promises the views: whole hints at forty columns, `? help` kept, a key listed once.
 import { describe, expect, test } from "bun:test";
-import { TASK_STATE_DISPLAY, type Task } from "@kabane/core";
+import { TASK_STATE_DISPLAY, type Thread } from "@kabane/core";
 import { BoardChecklist } from "./checklist";
 import { CopilotLog } from "./copilot-log";
 import type { BoardData } from "./data";
@@ -16,20 +16,18 @@ import { Fixtures } from "./stories/fixtures";
 import { BoardTabs } from "./tabs";
 import { TriggerForm } from "./trigger-form";
 
-const task = (over: Partial<Task> = {}): Task => ({
-	id: "01H000000000000000000000AA",
-	shortId: "MILL-1",
-	title: "A task",
-	kind: "issue",
-	state: "in_progress",
-	priority: "normal",
-	provenance: { source: "human", discoveredAt: new Date().toISOString() },
-	needsReview: false,
-	tags: [],
-	createdAt: new Date().toISOString(),
-	updatedAt: new Date().toISOString(),
-	...over,
-});
+const task = (over: Fixtures.TaskInput = {}): Thread =>
+	Fixtures.task({
+		id: "01H000000000000000000000AA",
+		shortId: "MILL-1",
+		title: "A task",
+		kind: "issue",
+		state: "in_progress",
+		priority: "normal",
+		createdAt: new Date().toISOString(),
+		updatedAt: new Date().toISOString(),
+		...over,
+	});
 
 const sections = (rows: BoardData.BoardRow[]): BoardData.BoardSection[] => [
 	{

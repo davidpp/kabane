@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Checklist } from "@kabane/checklist";
-import { Planner, type Result, type Task } from "@kabane/core";
+import { Planner, type Result, type Thread } from "@kabane/core";
 import type { ActivityCard } from "@kabane/extension";
 import type { ScrollBoxRenderable } from "@opentui/core";
 import { createRef, type RefObject } from "react";
@@ -20,7 +20,7 @@ import { DetailModel } from "./detail-model";
 import { BoardNav } from "./nav";
 import { SPINNER_FRAMES } from "./spinner";
 import { dropDb, freshDb } from "./test-db";
-import { renderTest } from "./testing";
+import { addThread, renderTest } from "./testing";
 import { Theme } from "./theme";
 
 const TEST_BASE = join(import.meta.dir, ".test-detail");
@@ -54,25 +54,20 @@ afterEach(() => {
 	dropDb(TEST_BASE);
 });
 
-const seed = async (
-	over: Partial<Parameters<typeof Planner.addTask>[1]> = {},
-) => {
-	const added = await Planner.addTask(TEST_BASE, {
+const seed = (over: Partial<Parameters<typeof Planner.addTask>[1]> = {}) =>
+	addThread(TEST_BASE, {
 		title: "Render the detail",
 		description: "The description reads here.",
 		state: "next",
 		...over,
 	});
-	if (!added.ok) throw added.error;
-	return added.value;
-};
 
 // The records the app hands the view, read the way it reads them.
-const recordsOf = (task: Task): Promise<Result<BoardData.DetailRecords>> =>
+const recordsOf = (task: Thread): Promise<Result<BoardData.DetailRecords>> =>
 	BoardData.taskDetail(TEST_BASE, task.id);
 
 const mount = async (
-	task: Task,
+	task: Thread,
 	{
 		tab,
 		width = 100,
@@ -114,7 +109,7 @@ const linkTasks = async (
 };
 
 // An issue with a parent, a blocker in progress, one done, and three issues waiting on it.
-const seedSitting = async (): Promise<Task> => {
+const seedSitting = async (): Promise<Thread> => {
 	const parent = await seed({ title: "The wave" });
 	const sitting = await seed({
 		title: "Sits in a wave",

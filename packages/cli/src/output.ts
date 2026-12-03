@@ -10,6 +10,8 @@ import {
 	Deadline,
 	Runtime,
 	type Task,
+	type Thread,
+	ThreadAttr,
 	type TaskEntry,
 	type TaskLink,
 	type TaskPriority,
@@ -46,10 +48,10 @@ const displayId = (task: Pick<Task, "id" | "shortId">): string =>
 	task.shortId ?? task.id;
 
 export const formatTaskLine = (task: Task): string => {
-	const deadline = task.deadline
-		? ` 📅 ${Deadline.format(task.deadline, Runtime.timezone())}`
-		: "";
-	const tags = task.tags.length > 0 ? ` [${task.tags.join(", ")}]` : "";
+	const due = task.deadline;
+	const deadline = due ? ` 📅 ${Deadline.format(due, Runtime.timezone())}` : "";
+	const tagList = task.tags;
+	const tags = tagList.length > 0 ? ` [${tagList.join(", ")}]` : "";
 	const assignee = task.assignee ? ` @${task.assignee}` : "";
 	const review = task.needsReview ? " 👀" : "";
 	const subtask = task.parentTaskId ? " ↳" : "";
@@ -64,7 +66,7 @@ export const formatTaskList = (
 ): string =>
 	tasks.length === 0 ? empty : tasks.map(formatTaskLine).join("\n");
 
-export const formatTaskDetail = (task: Task): string => {
+export const formatTaskDetail = (task: Thread): string => {
 	const lines: string[] = [];
 	if (task.shortId) {
 		lines.push(`ID: ${task.shortId}`, `Thread ID: ${task.id}`);
@@ -75,23 +77,25 @@ export const formatTaskDetail = (task: Task): string => {
 	if (task.description) lines.push(`Description: ${task.description}`);
 	lines.push(`Kind: ${task.kind}`);
 	if (task.state) lines.push(`State: ${task.state}`);
-	lines.push(`Priority: ${task.priority}`);
+	lines.push(`Priority: ${ThreadAttr.priority(task)}`);
 	if (task.scopeUri) lines.push(`Scope: ${task.scopeUri}`);
 	if (task.parentTaskId) lines.push(`Parent: ${task.parentTaskId}`);
-	if (task.projectId) lines.push(`Project: ${task.projectId}`);
+	const projectId = ThreadAttr.projectId(task);
+	if (projectId) lines.push(`Project: ${projectId}`);
 	if (task.assignee) lines.push(`Assignee: ${task.assignee}`);
-	if (task.deadline)
-		lines.push(
-			`Deadline: ${Deadline.format(task.deadline, Runtime.timezone())}`,
-		);
-	if (task.deferUntil) lines.push(`Deferred until: ${task.deferUntil}`);
-	if (task.tags.length > 0) lines.push(`Tags: ${task.tags.join(", ")}`);
-	if (task.needsReview) lines.push("Needs review: yes");
-	lines.push(
-		`Source: ${task.provenance.source}${task.provenance.discoveredBy ? ` (${task.provenance.discoveredBy})` : ""}`,
-	);
+	const deadline = ThreadAttr.deadline(task);
+	if (deadline)
+		lines.push(`Deadline: ${Deadline.format(deadline, Runtime.timezone())}`);
+	const deferUntil = ThreadAttr.deferUntil(task);
+	if (deferUntil) lines.push(`Deferred until: ${deferUntil}`);
+	const tags = ThreadAttr.tags(task);
+	if (tags.length > 0) lines.push(`Tags: ${tags.join(", ")}`);
+	if (ThreadAttr.needsReview(task)) lines.push("Needs review: yes");
+	const { source, discoveredBy } = ThreadAttr.provenance(task);
+	lines.push(`Source: ${source}${discoveredBy ? ` (${discoveredBy})` : ""}`);
 	lines.push(`Created: ${task.createdAt}`, `Updated: ${task.updatedAt}`);
-	if (task.completedAt) lines.push(`Completed: ${task.completedAt}`);
+	const completedAt = ThreadAttr.completedAt(task);
+	if (completedAt) lines.push(`Completed: ${completedAt}`);
 	return lines.join("\n");
 };
 

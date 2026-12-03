@@ -4,6 +4,7 @@ import {
 	Planner,
 	type TaskPriority,
 	type TaskState,
+	taskOf,
 } from "@kabane/core";
 import {
 	conciseSuccess,
@@ -65,11 +66,12 @@ export const list: Command = {
 		if (limit !== undefined && !(limit > 0))
 			return failure("--limit must be a positive number");
 
-		const tasks = await Planner.queryTasks(ctx.store, {
+		const threads = await Planner.queryThreads(ctx.store, {
 			...query,
 			limit,
 		});
-		if (!tasks.ok) return failure(tasks.error);
-		return success(tasks.value, formatTaskList(tasks.value));
+		if (!threads.ok) return failure(threads.error);
+		const tasks = threads.value.map(taskOf);
+		return success(tasks, formatTaskList(tasks));
 	},
 };

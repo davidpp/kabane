@@ -16,7 +16,7 @@ import {
 	ok,
 	Planner,
 	type Result,
-	type Task,
+	type Thread,
 	tryCatch,
 } from "@kabane/core";
 import {
@@ -100,13 +100,13 @@ const copilotOverrides = (ctx: Ctx): Harnesses.Overrides | undefined => {
 const findIssue = async (
 	store: string,
 	input: string,
-): Promise<Result<Task>> => {
+): Promise<Result<Thread>> => {
 	// ULIDs are upper case, and resolveTaskId returns a full one as typed.
 	const id = await Planner.resolveTaskId(
 		store,
 		input.includes("/") ? input : input.toUpperCase(),
 	);
-	const task = id.ok ? await Planner.getTask(store, id.value) : id;
+	const task = id.ok ? await Planner.getThread(store, id.value) : id;
 	if (!task.ok) return task;
 	return task.value
 		? ok(task.value)
@@ -120,7 +120,7 @@ const findIssue = async (
 export const boardIssue = async (
 	args: ParsedArgs,
 	ctx: Ctx,
-): Promise<Result<Task | undefined>> => {
+): Promise<Result<Thread | undefined>> => {
 	if (args.flags.issue === undefined) return ok(undefined);
 	const input = flagString(args, "issue");
 	if (input === undefined)
@@ -136,7 +136,7 @@ export const boardIssue = async (
 const boardScope = async (
 	args: ParsedArgs,
 	ctx: Ctx,
-	issue: Task | undefined,
+	issue: Thread | undefined,
 ): Promise<ScopeSelection | undefined> => {
 	const scope = await resolveScope(args, ctx);
 	if (!issue || flagString(args, "scope") !== undefined) return scope;
@@ -287,7 +287,7 @@ export const boardDeps = async (
 		extensions?: readonly Extension[];
 		refusals?: Extensions.Refusal[];
 		directories?: readonly Extensions.Directory[];
-		issue?: Task;
+		issue?: Thread;
 		requests?: OpenRequests;
 		offered?: string;
 	} = {},
@@ -364,7 +364,7 @@ export const listenForRequests = (
 	ctx: Ctx,
 	pid: number,
 ): { requests: OpenRequests; close: () => void } => {
-	let open: ((task: Task) => void) | undefined;
+	let open: ((task: Thread) => void) | undefined;
 	const requests: OpenRequests = {
 		subscribe: (listener) => {
 			open = listener;

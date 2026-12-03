@@ -1,6 +1,6 @@
 # 0006: Core's record is four tables with open kinds and keys, so a new need adds data and leaves core's schema alone
 
-- Status: proposed (draft for David's review).
+- Status: accepted as amended (natural keys, links folded into refs), 2026-11-25.
 - Related decision: [ADR 0010](0010-thread-kinds-remain-readable-without-extensions.md)
   settles generic reads and extension ownership for thread kinds.
 - Implementation: 2.0.0-beta.0 stores tasks in the four record tables and syncs them. It shipped
@@ -9,8 +9,9 @@
 - Issue: none filed yet
 - Companion: ADR 0007 (proposed) says how agents wait and how work continues on this record.
   The two are separate because 0007 replaces ADR 0002 and works on today's schema.
-- Decided by: not decided. Drafted by Claude from the 2026-11-23 discussion with David.
-  Reviewed by Codex (gpt-6.2-astra) the same day: accept with changes, listed in
+- Decided by: David on JCAB-652:5, 2026-11-25: "Accept 0006 as amended (natural keys, links
+  folded into refs)." Drafted by Claude from the 2026-11-23 discussion with David. Reviewed by
+  Codex (gpt-6.2-astra) the same day: accept with changes, listed in
   `wiki/record-primitives.md`.
 
 ## Context

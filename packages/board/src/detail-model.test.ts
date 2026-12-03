@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { taskIdentity } from "@kabane/core";
+import { taskIdentity, taskOf } from "@kabane/core";
 import type {
 	EntryKind,
-	Task,
+	Thread,
 	TaskEntry,
 	TaskLink,
 	TaskWorkLog,
@@ -10,21 +10,20 @@ import type {
 } from "@kabane/core";
 import type { BoardData } from "./data";
 import { DetailModel } from "./detail-model";
+import { Fixtures } from "./stories/fixtures";
 
-const task = (over: Partial<Task> = {}): Task => ({
-	id: "t1",
-	shortId: "CAB-1",
-	title: "Render the detail as parts",
-	kind: "issue",
-	state: "in_progress",
-	priority: "normal",
-	provenance: { source: "human", discoveredAt: "2026-09-20T10:00:00.000Z" },
-	tags: [],
-	needsReview: false,
-	createdAt: "2026-09-20T10:00:00.000Z",
-	updatedAt: "2026-09-20T10:00:00.000Z",
-	...over,
-});
+const task = (over: Fixtures.TaskInput = {}): Thread =>
+	Fixtures.task({
+		id: "t1",
+		shortId: "CAB-1",
+		title: "Render the detail as parts",
+		kind: "issue",
+		state: "in_progress",
+		priority: "normal",
+		createdAt: "2026-09-20T10:00:00.000Z",
+		updatedAt: "2026-09-20T10:00:00.000Z",
+		...over,
+	});
 
 const entry = (over: Partial<TaskEntry>): TaskEntry => ({
 	id: "c",
@@ -163,7 +162,7 @@ const linear = (identifier: string, provider = "linear"): UpstreamLink => ({
 	updatedAt: "2026-09-20T10:00:00.000Z",
 });
 
-const neighbor = (id: string, state: Task["state"] = "next"): Task =>
+const neighbor = (id: string, state: Thread["state"] = "next"): Thread =>
 	task({ id, shortId: id.toUpperCase(), title: `Issue ${id}`, state });
 
 describe("relations", () => {
@@ -736,7 +735,7 @@ describe("actorName", () => {
 });
 
 describe("subtasks and curated context", () => {
-	const child = (id: string, state: Task["state"], title: string): Task =>
+	const child = (id: string, state: Thread["state"], title: string): Thread =>
 		task({ id, shortId: id.toUpperCase(), state, title, parentTaskId: "t1" });
 
 	it("each subtask says whether it is done, names an open one's state, and keeps a cancelled one", () => {
@@ -910,8 +909,8 @@ describe("what changed between two reads", () => {
 		id: string,
 		status: "open" | "answered",
 	): BoardData.DetailRecords["questions"][number] => ({
-		...taskIdentity(task({ id: "t1" })),
-		parent: taskIdentity(task({ id: "t1" })),
+		...taskIdentity(taskOf(task({ id: "t1" }))),
+		parent: taskIdentity(taskOf(task({ id: "t1" }))),
 		id,
 		taskId: "t1",
 		status,

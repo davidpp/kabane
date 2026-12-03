@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App, noActivity } from "@kabane/board";
-import { Planner, type Result, type Task } from "@kabane/core";
+import { err, ok, Planner, type Result, type Thread } from "@kabane/core";
 import { parseArgs } from "@kabane/extension";
 import { testRender } from "@opentui/react/test-utils";
 import {
@@ -223,9 +223,18 @@ describe("kabane board", () => {
 	// `--issue` lands on the issue: its own scope unless `--scope` says otherwise, and its
 	// detail over the board, the done one and the subtask included.
 	describe("--issue", () => {
-		const add = (
+		// Filed through core, then read back as the board reads it: a thread.
+		const add = async (
 			input: Parameters<typeof Planner.addTask>[1],
-		): Promise<Result<Task>> => Planner.addTask(home, input);
+		): Promise<Result<Thread>> => {
+			const added = await Planner.addTask(home, input);
+			if (!added.ok) return added;
+			const thread = await Planner.getThread(home, added.value.id);
+			if (!thread.ok) return thread;
+			return thread.value
+				? ok(thread.value)
+				: err(new Error(`${added.value.id} does not show`));
+		};
 		// The id `--issue <input>` resolves to, or the error it fails with.
 		const resolved = async (input: string): Promise<string | undefined> => {
 			const found = await boardIssue(parseArgs(["--issue", input]), ctx);

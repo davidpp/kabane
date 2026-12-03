@@ -5,10 +5,13 @@ import {
 	type LinkType,
 	TASK_STATE_DISPLAY,
 	taskIdentity,
-	type Task,
 	type TaskEntry,
 	type TaskLink,
+	type TaskPriority,
+	type Thread,
+	ThreadAttr,
 	type UpstreamLink,
+	type Verification,
 } from "@kabane/core";
 import type {
 	ActivityCard,
@@ -187,19 +190,47 @@ export namespace Fixtures {
 		...over,
 	});
 
-	export const task = (over: Partial<Task> = {}): Task => ({
+	/** The attributes a board fixture sets most, written as `ThreadAttr` reads them back. */
+	export type TaskAttributes = {
+		priority?: TaskPriority;
+		tags?: string[];
+		needsReview?: boolean;
+		verification?: Verification;
+		deadline?: string;
+		deferUntil?: string;
+	};
+
+	export type TaskInput = Partial<Thread> & TaskAttributes;
+
+	export const task = ({
+		priority = "high",
+		tags,
+		needsReview,
+		verification,
+		deadline,
+		deferUntil,
+		...over
+	}: TaskInput = {}): Thread => ({
 		id: "01H000000000000000000000AA",
 		shortId: "MILL-42",
 		title: "Wire the board",
 		kind: "issue",
 		state: "next",
-		priority: "high",
-		provenance: { source: "human", discoveredAt: new Date().toISOString() },
-		needsReview: false,
-		tags: [],
 		createdAt: new Date().toISOString(),
 		updatedAt: new Date().toISOString(),
+		version: 1,
 		...over,
+		attributes: {
+			priority,
+			...(tags && { tags: JSON.stringify(tags) }),
+			...(needsReview !== undefined && {
+				needs_review: needsReview ? "1" : "0",
+			}),
+			...(verification && { verification: JSON.stringify(verification) }),
+			...(deadline && { deadline }),
+			...(deferUntil && { defer_until: deferUntil }),
+			...over.attributes,
+		},
 	});
 
 	export const section = (
@@ -228,7 +259,7 @@ export namespace Fixtures {
 	 * A recipe run on `on` whose harness waits on the human: the jobs extension draws its
 	 * `waiting` as paused, and its detail ends with the command that attaches to it.
 	 */
-	export const waitingRun = (on: Task): ActivityCard => ({
+	export const waitingRun = (on: Thread): ActivityCard => ({
 		id: "01M7JZQ9PDZYZKDTYX93KKZTZC",
 		kind: "runs",
 		label: "research",
@@ -249,7 +280,7 @@ export namespace Fixtures {
 	 * The same run while its harness has reported no status (`live`): the jobs extension draws
 	 * it unreported, neither working nor paused.
 	 */
-	export const silentRun = (on: Task): ActivityCard => ({
+	export const silentRun = (on: Thread): ActivityCard => ({
 		...waitingRun(on),
 		status: "unreported",
 		detail: ["live", ...waitingRun(on).detail.slice(1)],
@@ -260,14 +291,14 @@ export namespace Fixtures {
 	 * `kabane_ask` records beside the question (choices, recommended, multi-select, freeform).
 	 */
 	export const decision = (
-		on: Task,
+		on: Thread,
 		n: number,
 		question: string,
 		meta: DecisionMeta,
 		over: Partial<QuestionView> = {},
 	): QuestionView => ({
-		...taskIdentity(on),
-		parent: taskIdentity(on),
+		...taskIdentity({ ...on, priority: ThreadAttr.priority(on) }),
+		parent: taskIdentity({ ...on, priority: ThreadAttr.priority(on) }),
 		id: `01H00000000000000000000Q${n}0`,
 		taskId: on.id,
 		status: "open",
@@ -281,7 +312,7 @@ export namespace Fixtures {
 		handle: `${on.shortId ?? on.id}:${n}`,
 		ordinal: n,
 		title: on.title,
-		priority: on.priority,
+		priority: ThreadAttr.priority(on),
 		state: on.state ?? "inbox",
 		shortId: on.shortId,
 		...over,
@@ -289,7 +320,7 @@ export namespace Fixtures {
 
 	/** The `n`th checklist item on `on`, open unless `done`. */
 	export const item = (
-		on: Task,
+		on: Thread,
 		n: number,
 		text: string,
 		done = false,
@@ -320,7 +351,7 @@ export namespace Fixtures {
 	 * An author that is a bare name is a person; an actor URI is an agent.
 	 */
 	export const entry = (
-		on: Task,
+		on: Thread,
 		n: number,
 		kind: string,
 		author: string,
@@ -338,9 +369,9 @@ export namespace Fixtures {
 	/** The `n`th link, `source` to `target` as core stores it: `link(n, a, "blocks", b)` reads a blocks b. */
 	export const link = (
 		n: number,
-		source: Task,
+		source: Thread,
 		type: LinkType,
-		target: Task,
+		target: Thread,
 	): TaskLink => ({
 		id: `01H00000000000000000000L${n}0`,
 		sourceId: source.id,
@@ -351,7 +382,7 @@ export namespace Fixtures {
 
 	/** `on` pointing at `identifier` in `provider`'s tracker. */
 	export const upstream = (
-		on: Task,
+		on: Thread,
 		provider: string,
 		identifier: string,
 		title: string,
@@ -414,7 +445,7 @@ Mostly easy to walk back, with one exception: a database opened by this build ha
 
 	/** A task's detail records with nothing on them but `over`. */
 	export const records = (
-		on: Task,
+		on: Thread,
 		over: Partial<BoardData.DetailRecords> = {},
 	): BoardData.DetailRecords => ({
 		task: on,

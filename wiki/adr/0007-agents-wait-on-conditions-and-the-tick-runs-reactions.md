@@ -3,7 +3,7 @@
 - Status: proposed (draft for David's review). If accepted it supersedes ADR 0002.
 - Implementation: 2.0.0-beta.0 shipped `kabane wait` for answered, state, ready and addressed.
   General tick reactions remain proposed.
-- Companion: ADR 0006 (proposed) defines the record this reads. Its Board comparison in
+- Companion: ADR 0006 (accepted) defines the record this reads. Its Board comparison in
   `wiki/record-primitives.md` says which gaps each of the two covers.
 - Date: 2026-11-23
 - Issue: none filed yet

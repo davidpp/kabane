@@ -1,30 +1,29 @@
 import { describe, expect, it } from "bun:test";
-import { TASK_STATE_DISPLAY, type Task } from "@kabane/core";
+import { TASK_STATE_DISPLAY, type Thread } from "@kabane/core";
 import { BoardChecklist } from "./checklist";
 import { BoardContext } from "./context";
 import { BoardData } from "./data";
 import { BoardDecisions } from "./decisions";
 import type { BoardNav } from "./nav";
 import { BoardPrompt } from "./prompt";
+import { Fixtures } from "./stories/fixtures";
 import { BoardTabs } from "./tabs";
 
-const task = (over: Partial<Task> = {}): Task => ({
-	id: "01H000000000000000000000AA",
-	shortId: "JCAB-1",
-	title: "A task",
-	kind: "issue",
-	state: "next",
-	priority: "normal",
-	provenance: { source: "human", discoveredAt: "2026-01-01T00:00:00.000Z" },
-	needsReview: false,
-	tags: [],
-	createdAt: "2026-01-01T00:00:00.000Z",
-	updatedAt: "2026-01-01T00:00:00.000Z",
-	...over,
-});
+const task = (over: Fixtures.TaskInput = {}): Thread =>
+	Fixtures.task({
+		id: "01H000000000000000000000AA",
+		shortId: "JCAB-1",
+		title: "A task",
+		kind: "issue",
+		state: "next",
+		priority: "normal",
+		createdAt: "2026-01-01T00:00:00.000Z",
+		updatedAt: "2026-01-01T00:00:00.000Z",
+		...over,
+	});
 
 const sections = (
-	byState: Partial<Record<BoardData.SectionState, Task[]>>,
+	byState: Partial<Record<BoardData.SectionState, Thread[]>>,
 ): BoardData.BoardSection[] =>
 	BoardData.SECTION_STATES.filter((state) => byState[state]?.length).map(
 		(state) => ({
