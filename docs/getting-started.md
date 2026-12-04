@@ -1048,6 +1048,17 @@ when set. The `parent` object carries its identity, including its own ID and tim
 Concise `list` and `search` rows gain `createdAt` and `updatedAt`. Each comment in
 `show --json` gains a `parent` object.
 
+### Upgrading from 2.0.0-beta.5
+
+The jobs extension adds nullable columns for a job's service origin and a run's failure
+reason. Follow the database backup instructions below before opening the upgraded tracker.
+Existing schedules keep their behavior. To make a job wait for connectivity, set
+`kabane job edit <id> --wait-for <https-origin>` to the service its harness uses.
+
+Scripts that read run states should handle `error` for a live terminal reporting a
+harness error and `failed` for an unsuccessful process exit. A live errored terminal
+remains available through `kabane runs read` and `kabane runs attach`.
+
 ### Subsequent updates
 
 ```bash
