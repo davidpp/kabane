@@ -192,3 +192,26 @@ it("refuses a row it cannot read, as one from another device's ops might be", as
 	expect(half.ok).toBe(false);
 	if (!half.ok) expect(half.error.message).toContain("without the other");
 });
+
+it("retires a terminal whose program ended, or one idle on a closed issue or job, and keeps the rest", () => {
+	const done = { shortId: "JCAB-1", state: "done" };
+	const retired = (status: Runs.Status, target?: Runs.Target) =>
+		Runs.verdict(status, target).retire;
+	expect(retired({ state: "ended" })).toBe(true);
+	expect(retired({ state: "failed", reason: "exit code 7" })).toBe(true);
+	expect(Runs.verdict({ state: "failed", reason: "exit code 7" }).why).toBe(
+		"its program failed (exit code 7)",
+	);
+	expect(retired({ state: "idle" }, done)).toBe(true);
+	expect(retired({ state: "idle" }, { ...done, state: "cancelled" })).toBe(
+		true,
+	);
+	// Idle is a turn that ended: on an open target, a reply or a job's next fire picks it up.
+	for (const state of ["next", "in_progress", "waiting", "someday", "inbox"])
+		expect(retired({ state: "idle" }, { ...done, state })).toBe(false);
+	expect(retired({ state: "idle" })).toBe(false);
+	expect(retired({ state: "idle" }, { shortId: "JCAB-1" })).toBe(false);
+	// A closed target does not end work in progress, a question to the human, or a silent program.
+	for (const state of ["running", "waiting", "error", "live"] as const)
+		expect(retired({ state }, done)).toBe(false);
+});

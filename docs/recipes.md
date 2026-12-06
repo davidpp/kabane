@@ -172,6 +172,8 @@ kabane runs read <id>       # print the terminal's screen
 kabane runs send <id> yes   # type an answer into it and press enter
 kabane runs attach <id>     # take the terminal over; ctrl+\ gives it back
 kabane runs stop <id>       # end its program
+kabane runs prune --dry-run # say which terminals of finished runs would go, and why
+kabane runs prune           # remove them
 ```
 
 `--all` and `--ended` go together: `kabane runs --all --ended` lists every run this device
@@ -263,6 +265,60 @@ of runs with these fields:
 | `state` | `live`, `running`, `waiting`, `idle`, `error`, `failed` or `ended` |
 | `reason` | the harness error message or process failure detail, when available |
 | `startedAt`, `endedAt` | ISO timestamps; `endedAt` once the run has ended |
+
+### Clean up finished runs
+
+hc keeps a terminal after its program ends, so `kabane runs read` can still print it, and an
+agent such as Claude Code stays open after its last turn. Kabane removes neither on its own.
+`kabane runs prune` removes the terminals of this project's runs that are done with, and
+`--all` those of every project's runs on this device. Each terminal it finds is one of these:
+
+| The terminal | prune |
+|---|---|
+| its program ended or failed | removes it |
+| its agent is `idle` and the run's issue or job is done or cancelled | ends the program, then removes it |
+| its agent is `idle` and the issue or job is open, someday included, or the run has none | keeps it: idle is a turn that ended, which your reply or the job's next fire picks up |
+| `running`, `waiting`, `error`, or `live` (its program never reported a state) | keeps it |
+
+A run prune keeps is yours to end: when you know it is finished, a Claude Code run that stays
+`live` for instance, `kabane runs stop <id>` ends its program and the next prune removes the
+terminal.
+
+It touches only a terminal whose name is a run's session and whose `kabane.run` label is that
+run's id, so a terminal kabane did not start is never listed. A run recorded with this device's
+old hostname is matched the same way, through its label, and restamped with the device id when
+prune acts on it; another device's runs are never touched. Just before it acts, prune reads
+each terminal's state and the issue or job again, so an issue reopened meanwhile keeps its
+agent. It records the run's final state before it removes the terminal. A terminal that is
+already gone counts as removed, and a failure the run already records is kept. If the issue or
+job cannot be read, prune keeps the terminal and reports the read error.
+
+The run stays in `kabane runs --ended`. What goes is the terminal's screen and history: after a
+prune, `kabane runs read`, `send`, `attach` and `stop` on that run fail with `Run <id> has no
+terminal left in hc`. They never act on another terminal that took the freed name. What the
+agent wrote on the issue or job stays there. Whether a transcript survives elsewhere depends on
+the harness: a plain shell program keeps none.
+
+`--dry-run` prints the same lines, with `Would remove` for what it would remove, and changes
+nothing. Running it again removes nothing it removed before. prune takes only bare `--all` and
+`--dry-run`: an unknown flag, or a value on either (`--dry-run=true`), stops it with its usage
+before it reads anything.
+
+With `--json`, prune prints `pruned`, one entry per terminal it found:
+
+| Field | Meaning |
+|---|---|
+| `run` | the run's id |
+| `session` | the run's session: for `hc`, the terminal's name |
+| `terminal` | the terminal's hc address, such as `t1h4` |
+| `outcome` | `kept`, `would-retire` (with `--dry-run`), `retired` (removed), or `failed` (could not remove; the terminal stays) |
+| `why` | the reason, as the text line gives it, or the error for `failed` |
+
+`pruned` is empty when no terminal of a run is left. prune exits 1 when any entry is `failed`,
+after acting on every other terminal, and 0 otherwise.
+
+To prune after each change lands, chain it in `loop.onLanded`, as in
+`kabane loop prune && kabane runs prune`, or run it from your own scheduler.
 
 ## On the board
 

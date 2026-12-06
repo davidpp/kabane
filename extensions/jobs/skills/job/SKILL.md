@@ -106,6 +106,7 @@ skill's `references/record.md` says what a thread, an entry, an attribute and a 
 | `kabane runs`, `runs read`, `runs attach` | List runs, read the terminal or attach to it |
 | `kabane runs send <id> <text>` | Types text into the running session. The command adds no entry on its target thread |
 | `kabane runs stop <id>` | Stops the session and updates its run in the extension’s tables |
+| `kabane runs prune [--all] [--dry-run]` | Removes the hc terminals of this project's runs (`--all`: every project's) on this device that are done with: a program that ended or failed, or an agent that is `idle` while its issue or job is done or cancelled, which it ends first. It keeps running, waiting, error and never-reporting (`live`) programs, and idle ones on open or missing targets. Each removal records the run's final state in the extension's tables and adds nothing on the thread. The run record stays in `runs --ended`. The terminal's screen goes with it, and any transcript is the harness's own. `--dry-run` only lists. Preview first |
 | `kabane done <id>` | The job's state, `done`, which ends it |
 
 What a job keeps up to date (a page, a note) is a ref of kind `artifact` on the job:

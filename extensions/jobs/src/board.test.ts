@@ -942,3 +942,379 @@ describe("RecipeJobs", () => {
 		});
 	});
 });
+
+describe("kabane runs prune", () => {
+	/** hc's terminals, by address: what `held`, `get`, `stop` and `remove` see, and each call made. */
+	const terminals = () => {
+		type Terminal = Runtime.Held & { removed?: boolean };
+		const held: Terminal[] = [];
+		const calls: string[] = [];
+		const find = (t: string) =>
+			held.find((one) => !one.removed && (one.address === t || one.name === t));
+		const runtime: Runtime = {
+			...scripted().runtime,
+			get: async (t) => {
+				calls.push(`get ${t}`);
+				return ok(find(t)?.status ?? { state: "ended" });
+			},
+			stop: async (t) => {
+				calls.push(`stop ${t}`);
+				const one = find(t);
+				if (one) one.status = { state: "ended" };
+				return ok(undefined);
+			},
+			held: async (names?: readonly string[]) => {
+				calls.push("held");
+				return ok(
+					held.filter(
+						(one) =>
+							!one.removed && (names === undefined || names.includes(one.name)),
+					),
+				);
+			},
+			read: async (t) => {
+				calls.push(`read ${t}`);
+				return ok(`screen of ${find(t)?.address}`);
+			},
+			remove: async (t) => {
+				calls.push(`remove ${t}`);
+				const one = find(t);
+				if (one && !Runs.finished(one.status.state))
+					return err(
+						new Error(`hc rm failed (exit 1): ${t} is live; kill it first`),
+					);
+				if (one) one.removed = true;
+				return ok(undefined);
+			},
+		};
+		return { runtime, held, calls };
+	};
+
+	const prune = (runtime: Runtime, ...argv: string[]) =>
+		runsCommand(host, runtime).run(parseArgs(["prune", ...argv]), {
+			home,
+			store: home,
+			cwd: project.root,
+			actor: "tester",
+			harnessMode: "auto",
+			device: "test",
+			settings: Settings.port(async () => ok([])),
+		});
+
+	it("refuses a valued, unknown or value-swallowing flag before it reads or removes anything", async () => {
+		const hc = terminals();
+		const ended = run("01M7JT0TFJB7MF38VYDWCG0900", { state: "ended" });
+		value(await Runs.insert(host, ended, "t"));
+		hc.held.push({
+			address: "t1",
+			name: ended.session,
+			run: ended.id,
+			status: { state: "ended" },
+		});
+		for (const argv of [
+			["--dry-run=true"],
+			["--dry-run=false"],
+			["--dryrun"],
+			["--dry-run", "now"],
+			["--all=yes"],
+			["--scope", "elsewhere"],
+		]) {
+			const outcome = await prune(hc.runtime, ...argv);
+			expect([argv, outcome.exitCode]).toEqual([argv, 2]);
+		}
+		expect(hc.calls).toEqual([]);
+		expect(hc.held[0]?.removed).toBeUndefined();
+		const previewed = await prune(hc.runtime, "--dry-run", "--all");
+		expect(previewed.exitCode).toBe(0);
+		expect(previewed.text).toStartWith(`Would remove ${ended.session} (t1)`);
+		expect(hc.held[0]?.removed).toBeUndefined();
+	});
+	it("asks hc only for the sessions of this project's runs, and nothing when it has none", async () => {
+		const hc = terminals();
+		const names: (readonly string[])[] = [];
+		const runtime: Runtime = {
+			...hc.runtime,
+			held: (asked) => {
+				names.push(asked);
+				return hc.runtime.held?.(asked) ?? Promise.resolve(ok([]));
+			},
+		};
+		const empty = await prune(runtime);
+		expect([empty.exitCode, names]).toEqual([0, []]);
+		const mine = run("01M7JT0TFJB7MF38VYDWCG0910", { state: "ended" });
+		value(await Runs.insert(host, mine, "t"));
+		value(
+			await Runs.insert(
+				host,
+				run("01M7JT0TFJB7MF38VYDWCG0911", { scope: "kabane://scope/other" }),
+				"t",
+			),
+		);
+		await prune(runtime, "--dry-run");
+		expect(names).toEqual([[mine.session]]);
+	});
+	it("keeps an idle agent whose issue reopened after the listing judged it, and stops nothing", async () => {
+		const hc = terminals();
+		const idle = run("01M7JT0TFJB7MF38VYDWCG0920", { state: "idle" });
+		value(await Runs.insert(host, idle, "t"));
+		hc.held.push({
+			address: "t2",
+			name: idle.session,
+			run: idle.id,
+			status: { state: "idle" },
+		});
+		value(await Planner.updateTask(home, issue.id, { state: "done" }));
+		// The issue reopens once prune has listed the terminal and judged it.
+		let reads = 0;
+		const runtime: Runtime = {
+			...hc.runtime,
+			held: async (names) => {
+				if (++reads === 2)
+					value(await Planner.updateTask(home, issue.id, { state: "next" }));
+				return hc.runtime.held?.(names) ?? ok([]);
+			},
+		};
+		const outcome = await prune(runtime);
+		expect(outcome.exitCode).toBe(0);
+		expect(outcome.text).toStartWith(`Kept ${idle.session} (t2)`);
+		expect(outcome.text).toContain(`${issue.shortId} is next`);
+		expect(
+			hc.calls.filter((c) => !c.startsWith("get") && c !== "held"),
+		).toEqual([]);
+	});
+
+	it("keeps the terminal and fails when its issue cannot be read, instead of calling it absent", async () => {
+		const hc = terminals();
+		const ended = run("01M7JT0TFJB7MF38VYDWCG0930", { state: "ended" });
+		value(await Runs.insert(host, ended, "t"));
+		hc.held.push({
+			address: "t3",
+			name: ended.session,
+			run: ended.id,
+			status: { state: "ended" },
+		});
+		const broken: JobsHost = {
+			...host,
+			record: {
+				...host.record,
+				get: async () => err(new Error("tasks: a row kabane cannot read")),
+			},
+		};
+		const outcome = await runsCommand(broken, hc.runtime).run(
+			parseArgs(["prune"]),
+			{
+				home,
+				store: home,
+				cwd: project.root,
+				actor: "tester",
+				harnessMode: "auto",
+				device: "test",
+				settings: Settings.port(async () => ok([])),
+			},
+		);
+		expect(outcome.exitCode).toBe(1);
+		expect(outcome.text).toContain(
+			`Could not remove ${ended.session} (t3) of run ${ended.id} (research on ${issue.id}): reading ${issue.id} failed, so the terminal stays: tasks: a row kabane cannot read.`,
+		);
+		expect(outcome.text).not.toContain("not on this device");
+		expect(hc.held[0]?.removed).toBeUndefined();
+	});
+	it("records the failure it saw, and keeps a recorded one, when a terminal goes during prune", async () => {
+		const hc = terminals();
+		const exit7 = { state: "failed", reason: "exit code 7" } as const;
+		// One run already records its failure; the other was never listed since its program ended.
+		const recorded = run("01M7JT0TFJB7MF38VYDWCG0940", exit7);
+		const unlisted = run("01M7JT0TFJB7MF38VYDWCG0941", { state: "live" });
+		for (const [one, address] of [
+			[recorded, "t4"],
+			[unlisted, "t5"],
+		] as const) {
+			value(await Runs.insert(host, one, "t"));
+			hc.held.push({
+				address,
+				name: one.session,
+				run: one.id,
+				status: exit7,
+			});
+		}
+		// Each terminal is removed by hand once prune has listed it.
+		let reads = 0;
+		const runtime: Runtime = {
+			...hc.runtime,
+			held: async (names) => {
+				if (++reads > 1) for (const one of hc.held) one.removed = true;
+				return hc.runtime.held?.(names) ?? ok([]);
+			},
+		};
+		const outcome = await prune(runtime);
+		expect(outcome.exitCode).toBe(0);
+		expect(outcome.text).toContain(
+			`Removed ${recorded.session} (t4) of run ${recorded.id} (research on ${issue.shortId}): its terminal was already removed.`,
+		);
+		const stored = value(await Runs.list(host, project.scopeUri));
+		expect(stored.map(({ id, state, reason }) => [id, state, reason])).toEqual([
+			[unlisted.id, "failed", "exit code 7"],
+			[recorded.id, "failed", "exit code 7"],
+		]);
+		expect(hc.calls.filter((c) => c.startsWith("remove"))).toEqual([]);
+	});
+
+	it("records a finish before it removes the terminal, and removes only the run's own", async () => {
+		const hc = terminals();
+		const live = run("01M7JT0TFJB7MF38VYDWCG0950", { state: "live" });
+		const other = run("01M7JT0TFJB7MF38VYDWCG0951", { state: "ended" });
+		value(await Runs.insert(host, live, "t"));
+		value(await Runs.insert(host, other, "t"));
+		hc.held.push(
+			// The run's own terminal, its program ended.
+			{
+				address: "t6",
+				name: live.session,
+				run: live.id,
+				status: { state: "ended" },
+			},
+			// The other run's name, held by a terminal kabane did not start, and one labelled with
+			// another run.
+			{ address: "t7", name: other.session, status: { state: "ended" } },
+			{
+				address: "t8",
+				name: other.session,
+				run: live.id,
+				status: { state: "ended" },
+			},
+		);
+		let stateAtRemove: string | undefined;
+		const runtime: Runtime = {
+			...hc.runtime,
+			remove: async (t) => {
+				stateAtRemove = value(await Runs.list(host, project.scopeUri)).find(
+					(r) => r.id === live.id,
+				)?.state;
+				return hc.runtime.remove?.(t) ?? ok(undefined);
+			},
+		};
+		const outcome = await prune(runtime);
+		expect(outcome.exitCode).toBe(0);
+		expect(stateAtRemove).toBe("ended");
+		// Only the run's own terminal is reported, let alone removed.
+		expect(outcome.text?.split("\n")[0]).toStartWith(
+			`Removed ${live.session} (t6)`,
+		);
+		expect(outcome.text).not.toMatch(/\(t7\)|\(t8\)/);
+		expect(hc.calls.filter((c) => c.startsWith("remove"))).toEqual([
+			"remove t6",
+		]);
+		expect(hc.held.map((t) => [t.address, t.removed ?? false])).toEqual([
+			["t6", true],
+			["t7", false],
+			["t8", false],
+		]);
+	});
+	it("reclaims a run stamped with this device's old hostname, and leaves another device's", async () => {
+		const hc = terminals();
+		const legacy = run("01M7JT0TFJB7MF38VYDWCG0960", {
+			machine: "previous-host.local",
+			state: "live",
+		});
+		const foreign = run("01M7JT0TFJB7MF38VYDWCG0961", {
+			machine: "studio",
+			state: "live",
+		});
+		value(await Runs.insert(host, legacy, "t"));
+		value(await Runs.insert(host, foreign, "t"));
+		hc.held.push({
+			address: "t9",
+			name: legacy.session,
+			run: legacy.id,
+			status: { state: "failed", reason: "exit code 7" },
+		});
+		const machines = async () =>
+			Object.fromEntries(
+				value(await Runs.list(host, project.scopeUri)).map((r) => [
+					r.id,
+					[r.machine, r.state],
+				]),
+			);
+		const previewed = await prune(hc.runtime, "--dry-run");
+		expect(previewed.text).toStartWith(`Would remove ${legacy.session} (t9)`);
+		expect(await machines()).toEqual({
+			[legacy.id]: ["previous-host.local", "live"],
+			[foreign.id]: ["studio", "live"],
+		});
+		const applied = await prune(hc.runtime);
+		expect(applied.text).toStartWith(`Removed ${legacy.session} (t9)`);
+		expect(await machines()).toEqual({
+			[legacy.id]: ["test", "failed"],
+			[foreign.id]: ["studio", "live"],
+		});
+	});
+	it("reads, sends to and stops only the run's own terminal, by its address, never one that took its name", async () => {
+		const hc = terminals();
+		const ended = run("01M7JT0TFJB7MF38VYDWCG0970", {
+			state: "failed",
+			reason: "exit code 65",
+		});
+		value(await Runs.insert(host, ended, "t"));
+		hc.held.push({
+			address: "t10",
+			name: ended.session,
+			run: ended.id,
+			status: { state: "failed", reason: "exit code 65" },
+		});
+		const runs = (...argv: string[]) =>
+			runsCommand(host, hc.runtime).run(parseArgs(argv), {
+				home,
+				store: home,
+				cwd: project.root,
+				actor: "tester",
+				harnessMode: "auto",
+				device: "test",
+				settings: Settings.port(async () => ok([])),
+			});
+		// Before prune, the finished screen is the run's to read.
+		const before = await runs("read", ended.id);
+		expect([before.exitCode, before.text]).toEqual([0, "screen of t10"]);
+		expect((await prune(hc.runtime)).exitCode).toBe(0);
+		// A terminal kabane did not start takes the name the removed one left.
+		hc.held.push({
+			address: "t11",
+			name: ended.session,
+			status: { state: "live" },
+		});
+		hc.calls.length = 0;
+		for (const verb of [["read"], ["stop"], ["send", "hi"], ["attach"]]) {
+			const [first, ...rest] = verb;
+			const outcome = await runs(first ?? "", ended.id, ...rest);
+			expect([verb, outcome.exitCode, outcome.text]).toEqual([
+				verb,
+				1,
+				`Error: Run ${ended.id} has no terminal left in hc: it was removed, by kabane runs prune or by hand, and ${ended.session} now names a terminal kabane did not start for it. The run stays in kabane runs --ended`,
+			]);
+		}
+		expect(hc.calls.filter((c) => c !== "held")).toEqual([]);
+		expect(hc.held.at(-1)?.status.state).toBe("live");
+	});
+	it("ends an idle agent on a done issue, records it ended, then removes its terminal", async () => {
+		const hc = terminals();
+		const idle = run("01M7JT0TFJB7MF38VYDWCG0980", { state: "idle" });
+		value(await Runs.insert(host, idle, "t"));
+		hc.held.push({
+			address: "t12",
+			name: idle.session,
+			run: idle.id,
+			status: { state: "idle" },
+		});
+		value(await Planner.updateTask(home, issue.id, { state: "done" }));
+		const outcome = await prune(hc.runtime);
+		expect(outcome.exitCode).toBe(0);
+		expect(outcome.text).toStartWith(
+			`Removed ${idle.session} (t12) of run ${idle.id} (research on ${issue.shortId}): ${issue.shortId} is done and its agent is idle.`,
+		);
+		expect(
+			hc.calls.filter((c) => c.startsWith("stop") || c.startsWith("remove")),
+		).toEqual(["stop t12", "remove t12"]);
+		expect(value(await Runs.list(host, project.scopeUri))[0]?.state).toBe(
+			"ended",
+		);
+	});
+});

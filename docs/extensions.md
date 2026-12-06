@@ -123,7 +123,7 @@ the end of `kabane --help`:
   loop      Drive an issue, or a parent issue's subtasks, to completion through coding harnesses
   dispatch  Print the dispatch template's stamp
   run       Start a project recipe in a background terminal
-  runs      List recipe runs; attach to, read, send to or stop one
+  runs      List recipe runs; attach to, read, send to or stop one; prune the terminals of finished ones
   job       Run a project recipe on a schedule; list, pause, resume or fire jobs
 ```
 
