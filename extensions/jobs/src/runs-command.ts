@@ -12,7 +12,7 @@ import { Runs } from "./runs";
 import type { Runtime } from "./runtime";
 
 const USAGE =
-	"kabane runs [--all] [--ended] | kabane runs attach|read|stop <id> | kabane runs send <id> <text>";
+	"kabane runs [--all] [--ended] | kabane runs attach|read|stop <id> | kabane runs send <id> <text> | kabane runs prune [--all] [--dry-run]";
 
 /** "4m", "2h", "3d": how long ago `iso` was. */
 const age = (iso: string, now = Date.now()): string => {
@@ -161,6 +161,88 @@ const operate = async (
 			);
 };
 
+/** What removing a terminal loses and keeps, said before and after it happens. */
+const LOSES =
+	"A removed terminal takes its screen and history with it: kabane runs read has nothing left to print. The run stays in kabane runs --ended, what the agent wrote on its issue or job stays there, and the harness keeps its own transcript where it always does.";
+
+const PRUNED: Record<Runs.Pruned["outcome"], string> = {
+	retired: "Removed",
+	"would-retire": "Would remove",
+	kept: "Kept",
+	failed: "Could not remove",
+};
+
+/**
+ * `kabane runs prune`: the terminals of this project's runs, or every project's with `all`, that
+ * `Runs.verdict` judges done with, removed; with `dryRun`, only said.
+ */
+const prune = async (
+	host: JobsHost,
+	runtime: Runtime,
+	actor: string,
+	{ scope, dryRun }: { scope: string | undefined; dryRun: boolean },
+): Promise<Outcome> => {
+	const missing = runtime.missing();
+	if (missing !== undefined) return host.outcome.failure(missing);
+	const stored = await Runs.list(host, scope);
+	if (!stored.ok) return host.outcome.failure(stored.error);
+	const targets = new Map<string, Runs.Target | undefined>();
+	const targetOf = async (run: Runs.Run) => {
+		if (run.target === undefined) return undefined;
+		const { id } = run.target;
+		if (!targets.has(id)) {
+			const task = await host.record.get({ id });
+			targets.set(
+				id,
+				task.ok && task.value
+					? {
+							shortId: task.value.shortId ?? id,
+							...(task.value.state ? { state: task.value.state } : {}),
+						}
+					: { shortId: id },
+			);
+		}
+		return targets.get(id);
+	};
+	const pruned = await Runs.prune(host, runtime, {
+		runs: stored.value,
+		targetOf,
+		actor,
+		apply: !dryRun,
+	});
+	if (!pruned.ok) return host.outcome.failure(pruned.error);
+	const where = scope === undefined ? "" : " of this project";
+	if (pruned.value.length === 0)
+		return host.outcome.success(
+			{ pruned: [] },
+			`No ${runtime.name} terminals of runs${where} are left to prune.`,
+		);
+	const lines = [];
+	for (const { run, terminal, outcome, why } of pruned.value) {
+		const on = (await targetOf(run))?.shortId;
+		lines.push(
+			`${PRUNED[outcome]} ${run.session} (${terminal}) of run ${run.id} (${run.recipe.name}${on ? ` on ${on}` : ""}): ${why}.`,
+		);
+	}
+	const removes = pruned.value.some(
+		({ outcome }) => outcome === "retired" || outcome === "would-retire",
+	);
+	const failed = pruned.value.some(({ outcome }) => outcome === "failed");
+	const text = [...lines, ...(removes ? ["", LOSES] : [])].join("\n");
+	const json = {
+		pruned: pruned.value.map(({ run, terminal, outcome, why }) => ({
+			run: run.id,
+			session: run.session,
+			terminal,
+			outcome,
+			why,
+		})),
+	};
+	return failed
+		? { exitCode: 1, json, text }
+		: host.outcome.success(json, text);
+};
+
 export const runsCommand = (
 	host: JobsHost,
 	runtime: Runtime,
@@ -233,7 +315,8 @@ export const runsCommand = (
 
 	return {
 		name: "runs",
-		summary: "List recipe runs; attach to, read, send to or stop one",
+		summary:
+			"List recipe runs; attach to, read, send to or stop one; prune the terminals of finished ones",
 		usage: USAGE,
 		run: async (args, ctx) => {
 			const [verb, key, ...words] = args.positionals;
@@ -244,6 +327,22 @@ export const runsCommand = (
 				const project = await projectOf(host, ctx.cwd, "runs");
 				if (!project.ok) return project.outcome;
 				return listing(ctx, project.value.scopeUri, ended);
+			}
+			if (verb === "prune") {
+				if (key !== undefined)
+					return host.outcome.usage(
+						`Unexpected arguments: ${args.positionals.slice(1).join(" ")}`,
+						USAGE,
+					);
+				const dryRun = host.args.flagBool(args, "dry-run");
+				if (host.args.flagBool(args, "all"))
+					return prune(host, runtime, ctx.actor, { scope: undefined, dryRun });
+				const project = await projectOf(host, ctx.cwd, "runs prune");
+				if (!project.ok) return project.outcome;
+				return prune(host, runtime, ctx.actor, {
+					scope: project.value.scopeUri,
+					dryRun,
+				});
 			}
 			if (!["attach", "read", "send", "stop"].includes(verb))
 				return host.outcome.usage(`Unknown runs subcommand: ${verb}`, USAGE);

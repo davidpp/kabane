@@ -172,6 +172,8 @@ kabane runs read <id>       # print the terminal's screen
 kabane runs send <id> yes   # type an answer into it and press enter
 kabane runs attach <id>     # take the terminal over; ctrl+\ gives it back
 kabane runs stop <id>       # end its program
+kabane runs prune --dry-run # say which terminals of finished runs would go, and why
+kabane runs prune           # remove them
 ```
 
 `--all` and `--ended` go together: `kabane runs --all --ended` lists every run this device
@@ -263,6 +265,32 @@ of runs with these fields:
 | `state` | `live`, `running`, `waiting`, `idle`, `error`, `failed` or `ended` |
 | `reason` | the harness error message or process failure detail, when available |
 | `startedAt`, `endedAt` | ISO timestamps; `endedAt` once the run has ended |
+
+### Clean up finished runs
+
+hc keeps a terminal after its program ends, so `kabane runs read` can still print it, and an
+agent such as Claude Code stays open after its last turn. Kabane removes neither on its own.
+`kabane runs prune` removes the terminals of this project's runs that are done with, and
+`--all` those of every project's runs on this device. Each terminal it finds is one of these:
+
+| The terminal | prune |
+|---|---|
+| its program ended or failed | removes it |
+| its agent is `idle` and the run's issue or job is done or cancelled | ends the program, then removes it |
+| its agent is `idle` and the issue or job is open, someday included, or the run has none | keeps it: idle is a turn that ended, which your reply or the job's next fire picks up |
+| `running`, `waiting`, `error`, or `live` (its program never reported a state) | keeps it |
+
+It touches only a terminal whose name is a run's session and whose `kabane.run` label is that
+run's id, so a terminal kabane did not start is never listed. It reads each one's state again
+just before it acts, and records the run's final state before it removes the terminal. The run
+stays in `kabane runs --ended`. What goes is the terminal's screen and history: after a prune,
+`kabane runs read` on that run has nothing to print. The harness keeps its own transcript
+wherever it keeps one, and what the agent wrote on the issue or job stays there.
+`--dry-run` prints the same lines, with `Would remove` for what it would remove, and changes
+nothing. Running it again removes nothing it removed before.
+
+To prune after each change lands, chain it in `loop.onLanded`, as in
+`kabane loop prune && kabane runs prune`, or run it from your own scheduler.
 
 ## On the board
 

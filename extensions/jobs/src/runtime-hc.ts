@@ -39,6 +39,69 @@ export namespace HcRuntime {
 			reason: z.string().nullish(),
 		});
 
+	/** `hc ls --all --json`, the fields a terminal is found by; `hc get` reads the rest. */
+	const listSchema = (z: Host["z"]) =>
+		z.object({
+			terminals: z.array(
+				z.object({ address: z.string(), name: z.string().nullish() }),
+			),
+		});
+
+	/** `hc get --json`, with what says whose terminal it is. */
+	const heldSchema = (z: Host["z"]) =>
+		terminalSchema(z).extend({
+			address: z.string(),
+			name: z.string().nullish(),
+			labels: z.record(z.string(), z.string()).nullish(),
+		});
+
+	/** The label `kabane run` starts every terminal with: the run's id. */
+	export const RUN_LABEL = "kabane.run";
+
+	/**
+	 * The named terminals `hc ls --all --json` printed, on this machine: a kabane run is always
+	 * named, and one on another machine (`machine/t7`) is not this device's.
+	 */
+	export const listed = (z: Host["z"], stdout: string): Result<string[]> => {
+		const json = trySync((): unknown => JSON.parse(stdout));
+		if (!json.ok)
+			return err(new Error(`hc ls printed no JSON: ${stdout.slice(0, 200)}`));
+		const parsed = listSchema(z).safeParse(json.value);
+		if (!parsed.success)
+			return err(
+				new Error(
+					`hc ls --json printed terminals kabane cannot read: ${parsed.error.message}`,
+				),
+			);
+		return ok(
+			parsed.data.terminals
+				.filter(({ address, name }) => name && !address.includes("/"))
+				.map(({ address }) => address),
+		);
+	};
+
+	/** The terminal `hc get --json` printed, as a held session. */
+	export const held = (z: Host["z"], stdout: string): Result<Runtime.Held> => {
+		const json = trySync((): unknown => JSON.parse(stdout));
+		if (!json.ok)
+			return err(new Error(`hc get printed no JSON: ${stdout.slice(0, 200)}`));
+		const parsed = heldSchema(z).safeParse(json.value);
+		if (!parsed.success)
+			return err(
+				new Error(
+					`hc get --json printed a terminal kabane cannot read: ${parsed.error.message}`,
+				),
+			);
+		const { address, name, labels } = parsed.data;
+		const run = labels?.[RUN_LABEL];
+		return ok({
+			address,
+			name: name ?? address,
+			...(run === undefined ? {} : { run }),
+			status: stateOf(parsed.data),
+		});
+	};
+
 	/** hc's error envelope on a failed `--json` call. */
 	const errorSchema = (z: Host["z"]) =>
 		z.object({ error: z.object({ message: z.string() }) });
@@ -200,6 +263,36 @@ export namespace HcRuntime {
 			stop: async (terminal) => {
 				const stopped = await call("kill", terminal, ["--json", terminal]);
 				return stopped.ok ? ok(undefined) : stopped;
+			},
+			held: async () => {
+				const blocked = missing();
+				if (blocked !== undefined) return err(new Error(blocked));
+				const ls = await exec(["ls", "--all", "--json"]);
+				if (!ls.ok) return ls;
+				if (ls.value.code !== 0) return err(failure(z, "ls", ls.value));
+				const addresses = listed(z, ls.value.stdout);
+				if (!addresses.ok) return addresses;
+				const found: Runtime.Held[] = [];
+				for (const address of addresses.value) {
+					const ran = await exec(["get", "--json", address]);
+					if (!ran.ok) return ran;
+					// Removed since hc listed it.
+					if (ran.value.code === NOT_FOUND) continue;
+					if (ran.value.code !== 0) return err(failure(z, "get", ran.value));
+					const one = held(z, ran.value.stdout);
+					if (!one.ok) return one;
+					found.push(one.value);
+				}
+				return ok(found);
+			},
+			remove: async (terminal) => {
+				const blocked = refused(terminal);
+				if (blocked !== undefined) return err(new Error(blocked));
+				const ran = await exec(["rm", "--json", terminal]);
+				if (!ran.ok) return ran;
+				return ran.value.code === 0 || ran.value.code === NOT_FOUND
+					? ok(undefined)
+					: err(failure(z, "rm", ran.value));
 			},
 			attach: async (terminal) => {
 				const blocked = refused(terminal);

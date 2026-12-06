@@ -364,6 +364,170 @@ export namespace Runs {
 		return now.ok ? ok(now.value[0]?.state ?? run.state) : now;
 	};
 
+	/** What a run works on, as `prune` judges it: its short id, and its state when this device has it. */
+	export type Target = { shortId: string; state?: string };
+
+	/** Whether a run's terminal is retired, and why, in a clause. */
+	export type Verdict = { retire: boolean; why: string };
+
+	/** A target in one of these will not need its run again. */
+	const CLOSED = new Set(["done", "cancelled"]);
+
+	/**
+	 * Whether the terminal of a run whose program reports `status` is done with. A program that
+	 * ended is. A live one is only when its agent says it is idle and its issue or job is closed:
+	 * idle alone is a turn that ended, which a reply or a job's next fire picks up again.
+	 */
+	export const verdict = (status: Status, target?: Target): Verdict => {
+		if (finished(status.state))
+			return { retire: true, why: `its program ${describe(status)}` };
+		if (status.state === "running")
+			return { retire: false, why: "its agent is working" };
+		if (status.state === "waiting")
+			return { retire: false, why: "its agent waits on you" };
+		if (status.state === "error")
+			return { retire: false, why: `it reported ${describe(status)}` };
+		if (status.state === "live")
+			return {
+				retire: false,
+				why: "its program has reported no state, so nothing says it is finished",
+			};
+		if (target === undefined)
+			return {
+				retire: false,
+				why: "its agent is idle, and it has no issue or job to say the work is finished",
+			};
+		if (target.state === undefined)
+			return {
+				retire: false,
+				why: `its agent is idle, and ${target.shortId} is not on this device`,
+			};
+		return CLOSED.has(target.state)
+			? {
+					retire: true,
+					why: `${target.shortId} is ${target.state} and its agent is idle`,
+				}
+			: {
+					retire: false,
+					why: `its agent is idle and ${target.shortId} is ${target.state}`,
+				};
+	};
+
+	/** One owned terminal `prune` found, and what it did with it. */
+	export type Pruned = {
+		run: Run;
+		/** The terminal's address in its runtime. */
+		terminal: string;
+		outcome: "kept" | "would-retire" | "retired" | "failed";
+		why: string;
+	};
+
+	/** How long `prune` waits for a program it ended to finish before it leaves the terminal. */
+	const ENDING_MS = 10_000;
+
+	/**
+	 * The terminals this device's `runs` still have in `runtime`, each judged by `verdict`; with
+	 * `apply`, each one retired: a live program ended, its final state recorded on the run, then the
+	 * terminal removed with its screen and history. A terminal is the run's only when its name is
+	 * the run's session and its label names the run, so a terminal kabane did not start is never
+	 * touched. The state is read again just before acting, and a terminal already gone is retired.
+	 */
+	export const prune = async (
+		host: Local,
+		runtime: Runtime,
+		{
+			runs,
+			targetOf,
+			actor,
+			apply,
+		}: {
+			runs: Run[];
+			targetOf: (run: Run) => Promise<Target | undefined>;
+			actor: string;
+			apply: boolean;
+		},
+	): Promise<Result<Pruned[]>> => {
+		if (runtime.held === undefined || runtime.remove === undefined)
+			return ok([]);
+		const held = await runtime.held();
+		if (!held.ok) return held;
+		const pruned: Pruned[] = [];
+		for (const run of runs) {
+			if (
+				run.machine !== host.device ||
+				run.runtime !== runtime.name ||
+				run.session === STARTING
+			)
+				continue;
+			for (const terminal of held.value) {
+				if (terminal.run !== run.id || terminal.name !== run.session) continue;
+				const target = await targetOf(run);
+				const seen = verdict(terminal.status, target);
+				const at = { run, terminal: terminal.address };
+				if (!seen.retire || !apply) {
+					pruned.push({
+						...at,
+						outcome: seen.retire ? "would-retire" : "kept",
+						why: seen.why,
+					});
+					continue;
+				}
+				const retired = await retire(host, runtime, {
+					run,
+					terminal: terminal.address,
+					target,
+					actor,
+				});
+				if (!retired.ok)
+					pruned.push({ ...at, outcome: "failed", why: retired.error.message });
+				else pruned.push({ ...at, ...retired.value });
+			}
+		}
+		return ok(pruned);
+	};
+
+	/** Retire one terminal `verdict` judged done with, judging it again first. */
+	const retire = async (
+		host: Local,
+		runtime: Runtime,
+		{
+			run,
+			terminal,
+			target,
+			actor,
+		}: { run: Run; terminal: string; target?: Target; actor: string },
+	): Promise<Result<Pick<Pruned, "outcome" | "why">>> => {
+		let now = await runtime.get(terminal);
+		if (!now.ok) return now;
+		const judged = verdict(now.value, target);
+		if (!judged.retire) return ok({ outcome: "kept", why: judged.why });
+		if (!finished(now.value.state)) {
+			const stopped = await runtime.stop(terminal);
+			if (!stopped.ok) return stopped;
+			for (
+				const until = Date.now() + ENDING_MS;
+				now.ok && !finished(now.value.state) && Date.now() < until;
+				now = await runtime.get(terminal)
+			)
+				await Bun.sleep(200);
+			if (!now.ok) return now;
+			if (!finished(now.value.state))
+				return err(
+					new Error(
+						`its program is still ${describe(now.value)} after ${runtime.name} was told to end it; the terminal stays`,
+					),
+				);
+		}
+		const { state, reason } = now.value;
+		if (state !== run.state || reason !== run.reason) {
+			const recorded = await setState(host, run.id, state, actor, reason);
+			if (!recorded.ok) return recorded;
+		}
+		const removed = await runtime.remove?.(terminal);
+		if (removed !== undefined && !removed.ok) return removed;
+		return ok({ outcome: "retired", why: judged.why });
+	};
+
 	const select = (
 		z: Host["z"],
 		db: Db,

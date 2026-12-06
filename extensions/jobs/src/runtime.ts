@@ -19,6 +19,10 @@ export type Runtime = {
 	send?(session: string, text: string): Promise<Result<void>>;
 	/** Puts this terminal on the session until the human detaches; resolves to the exit code. */
 	attach?(session: string): Promise<Result<number>>;
+	/** Every session the runtime still holds, finished ones included. */
+	held?(): Promise<Result<Runtime.Held[]>>;
+	/** Removes a finished session, and its screen and history with it; one already gone is removed. */
+	remove?(session: string): Promise<Result<void>>;
 };
 
 export namespace Runtime {
@@ -30,5 +34,16 @@ export namespace Runtime {
 		argv: readonly string[];
 		cwd: string;
 		labels: Readonly<Record<string, string>>;
+	};
+
+	/** A session the runtime holds. */
+	export type Held = {
+		/** The runtime's handle for this one session, which stays unique when its name is reused. */
+		address: string;
+		/** The handle `start` returned. */
+		name: string;
+		/** The run its start labelled it with; undefined on a session kabane did not start. */
+		run?: string;
+		status: Runs.Status;
 	};
 }

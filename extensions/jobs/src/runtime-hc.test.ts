@@ -109,6 +109,7 @@ it("refuses an empty or blank terminal in every method before it looks for hc", 
 				hc.send?.(terminal, "yes"),
 				hc.stop(terminal),
 				hc.attach?.(terminal),
+				hc.remove?.(terminal),
 			];
 			for (const result of await Promise.all(calls)) {
 				expect(result?.ok).toBe(false);
@@ -121,4 +122,55 @@ it("refuses an empty or blank terminal in every method before it looks for hc", 
 	} finally {
 		process.env.PATH = path;
 	}
+});
+
+// `hc ls --all --json` and `hc get --json` from hc 0.1.23, trimmed: a run kabane started, idle,
+// beside a terminal of the human's that has no name, one with a name and no kabane label, and a
+// terminal on another machine.
+const LISTED = JSON.stringify({
+	hidden_finished: 0,
+	machines: [],
+	terminals: [
+		{ address: "t1c2", agent: "fish", state: "live", turn: 0 },
+		{ address: "t1g0", name: "jcab769-foreign", state: "live" },
+		{ address: "t1g2", name: "probe-fayp8z", state: "live", status: "idle" },
+		{ address: "vps/t3", name: "build", state: "live" },
+	],
+});
+const PROBE_IDLE = JSON.stringify({
+	address: "t1g2",
+	exit_code: null,
+	labels: {
+		"kabane.issue": "JGIT-2",
+		"kabane.run": "01M962JCPG6Z64537XJCFAYP8Z",
+		"kabane.sandbox": "1",
+	},
+	name: "probe-fayp8z",
+	reason: null,
+	signal: null,
+	state: "live",
+	status: { app: "probe", state: "idle" },
+	turn: 0,
+});
+
+it("lists the named terminals of this machine from hc ls, and reads whose each is from hc get", () => {
+	expect(HcRuntime.listed(z, LISTED)).toEqual(ok(["t1g0", "t1g2"]));
+	expect(HcRuntime.listed(z, "{}").ok).toBe(false);
+	expect(HcRuntime.held(z, PROBE_IDLE)).toEqual(
+		ok({
+			address: "t1g2",
+			name: "probe-fayp8z",
+			run: "01M962JCPG6Z64537XJCFAYP8Z",
+			status: { state: "idle" },
+		}),
+	);
+	// A terminal kabane did not start carries no run.
+	expect(
+		HcRuntime.held(
+			z,
+			JSON.stringify({ ...SHELL_LIVE, address: "t1g0", labels: {} }),
+		),
+	).toEqual(
+		ok({ address: "t1g0", name: "kabane-probe-1", status: { state: "live" } }),
+	);
 });
