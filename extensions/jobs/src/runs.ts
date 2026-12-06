@@ -351,14 +351,18 @@ export namespace Runs {
 		return ok(current);
 	};
 
-	/** Stops the run's session in its runtime; resolves to the state the runtime reports after. */
+	/**
+	 * Stops the run's session in its runtime, at `terminal` when the caller found its address;
+	 * resolves to the state the runtime reports after.
+	 */
 	export const stop = async (
 		host: Local,
 		runtime: Runtime,
 		run: Run,
 		actor: string,
+		terminal = run.session,
 	): Promise<Result<State>> => {
-		const stopped = await runtime.stop(run.session);
+		const stopped = await runtime.stop(terminal);
 		if (!stopped.ok) return stopped;
 		const now = await reconcile(host, runtime, [run], actor);
 		return now.ok ? ok(now.value[0]?.state ?? run.state) : now;

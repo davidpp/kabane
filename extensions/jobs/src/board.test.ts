@@ -972,6 +972,10 @@ describe("kabane runs prune", () => {
 					),
 				);
 			},
+			read: async (t) => {
+				calls.push(`read ${t}`);
+				return ok(`screen of ${find(t)?.address}`);
+			},
 			remove: async (t) => {
 				calls.push(`remove ${t}`);
 				const one = find(t);
@@ -1238,5 +1242,51 @@ describe("kabane runs prune", () => {
 			[legacy.id]: ["test", "failed"],
 			[foreign.id]: ["studio", "live"],
 		});
+	});
+	it("reads, sends to and stops only the run's own terminal, by its address, never one that took its name", async () => {
+		const hc = terminals();
+		const ended = run("01M7JT0TFJB7MF38VYDWCG0970", {
+			state: "failed",
+			reason: "exit code 65",
+		});
+		value(await Runs.insert(host, ended, "t"));
+		hc.held.push({
+			address: "t10",
+			name: ended.session,
+			run: ended.id,
+			status: { state: "failed", reason: "exit code 65" },
+		});
+		const runs = (...argv: string[]) =>
+			runsCommand(host, hc.runtime).run(parseArgs(argv), {
+				home,
+				store: home,
+				cwd: project.root,
+				actor: "tester",
+				harnessMode: "auto",
+				device: "test",
+				settings: Settings.port(async () => ok([])),
+			});
+		// Before prune, the finished screen is the run's to read.
+		const before = await runs("read", ended.id);
+		expect([before.exitCode, before.text]).toEqual([0, "screen of t10"]);
+		expect((await prune(hc.runtime)).exitCode).toBe(0);
+		// A terminal kabane did not start takes the name the removed one left.
+		hc.held.push({
+			address: "t11",
+			name: ended.session,
+			status: { state: "live" },
+		});
+		hc.calls.length = 0;
+		for (const verb of [["read"], ["stop"], ["send", "hi"], ["attach"]]) {
+			const [first, ...rest] = verb;
+			const outcome = await runs(first ?? "", ended.id, ...rest);
+			expect([verb, outcome.exitCode, outcome.text]).toEqual([
+				verb,
+				1,
+				`Error: Run ${ended.id} has no terminal left in hc: it was removed, by kabane runs prune or by hand, and ${ended.session} now names a terminal kabane did not start for it. The run stays in kabane runs --ended`,
+			]);
+		}
+		expect(hc.calls.filter((c) => c !== "held")).toEqual([]);
+		expect(hc.held.at(-1)?.status.state).toBe("live");
 	});
 });

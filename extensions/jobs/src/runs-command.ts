@@ -116,13 +116,26 @@ const operate = async (
 		return host.outcome.failure(
 			`Run ${run.id} runs in ${run.runtime}, which this kabane does not have`,
 		);
+	// The run's own terminal, by its address: its name is free again once it is removed, and a
+	// terminal kabane did not start for this run can take it.
+	let terminal = run.session;
+	if (runtime.held !== undefined && run.session !== Runs.STARTING) {
+		const held = await runtime.held([run.session]);
+		if (!held.ok) return host.outcome.failure(held.error);
+		const own = held.value.find((one) => one.run === run.id);
+		if (own === undefined)
+			return host.outcome.failure(
+				`Run ${run.id} has no terminal left in ${run.runtime}: it was removed, by kabane runs prune or by hand${held.value.length > 0 ? `, and ${run.session} now names a terminal kabane did not start for it` : ""}. The run stays in kabane runs --ended`,
+			);
+		terminal = own.address;
+	}
 	const lacks = (operation: string) =>
 		host.outcome.failure(
 			`Run ${run.id} runs in ${run.runtime}, which has no terminal to ${operation}`,
 		);
 	if (verb === "read") {
 		if (runtime.read === undefined) return lacks("read");
-		const screen = await runtime.read(run.session);
+		const screen = await runtime.read(terminal);
 		return screen.ok
 			? host.outcome.success(
 					{ run: run.id, screen: screen.value },
@@ -135,7 +148,7 @@ const operate = async (
 			return host.outcome.usage("runs send needs the text to type", USAGE);
 		if (runtime.send === undefined) return lacks("send to");
 		const text = words.join(" ");
-		const sent = await runtime.send(run.session, text);
+		const sent = await runtime.send(terminal, text);
 		return sent.ok
 			? host.outcome.success(
 					{ run: run.id, sent: text },
@@ -144,7 +157,7 @@ const operate = async (
 			: host.outcome.failure(sent.error);
 	}
 	if (verb === "stop") {
-		const state = await Runs.stop(host, runtime, run, actor);
+		const state = await Runs.stop(host, runtime, run, actor, terminal);
 		if (!state.ok) return host.outcome.failure(state.error);
 		return host.outcome.success(
 			{ run: run.id, state: state.value },
@@ -152,7 +165,7 @@ const operate = async (
 		);
 	}
 	if (runtime.attach === undefined) return lacks("attach to");
-	const attached = await runtime.attach(run.session);
+	const attached = await runtime.attach(terminal);
 	if (!attached.ok) return host.outcome.failure(attached.error);
 	return attached.value === 0
 		? host.outcome.success({ run: run.id }, "")
