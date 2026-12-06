@@ -1061,11 +1061,13 @@ describe("kabane runs prune", () => {
 		});
 		value(await Planner.updateTask(home, issue.id, { state: "done" }));
 		// The issue reopens once prune has listed the terminal and judged it.
+		let reads = 0;
 		const runtime: Runtime = {
 			...hc.runtime,
-			get: async (t) => {
-				value(await Planner.updateTask(home, issue.id, { state: "next" }));
-				return hc.runtime.get(t);
+			held: async (names) => {
+				if (++reads === 2)
+					value(await Planner.updateTask(home, issue.id, { state: "next" }));
+				return hc.runtime.held?.(names) ?? ok([]);
 			},
 		};
 		const outcome = await prune(runtime);
@@ -1112,5 +1114,91 @@ describe("kabane runs prune", () => {
 		);
 		expect(outcome.text).not.toContain("not on this device");
 		expect(hc.held[0]?.removed).toBeUndefined();
+	});
+	it("records the failure it saw, and keeps a recorded one, when a terminal goes during prune", async () => {
+		const hc = terminals();
+		const exit7 = { state: "failed", reason: "exit code 7" } as const;
+		// One run already records its failure; the other was never listed since its program ended.
+		const recorded = run("01M7JT0TFJB7MF38VYDWCG0940", exit7);
+		const unlisted = run("01M7JT0TFJB7MF38VYDWCG0941", { state: "live" });
+		for (const [one, address] of [
+			[recorded, "t4"],
+			[unlisted, "t5"],
+		] as const) {
+			value(await Runs.insert(host, one, "t"));
+			hc.held.push({
+				address,
+				name: one.session,
+				run: one.id,
+				status: exit7,
+			});
+		}
+		// Each terminal is removed by hand once prune has listed it.
+		let reads = 0;
+		const runtime: Runtime = {
+			...hc.runtime,
+			held: async (names) => {
+				if (++reads > 1) for (const one of hc.held) one.removed = true;
+				return hc.runtime.held?.(names) ?? ok([]);
+			},
+		};
+		const outcome = await prune(runtime);
+		expect(outcome.exitCode).toBe(0);
+		expect(outcome.text).toContain(
+			`Removed ${recorded.session} (t4) of run ${recorded.id} (research on ${issue.shortId}): its terminal was already removed.`,
+		);
+		const stored = value(await Runs.list(host, project.scopeUri));
+		expect(stored.map(({ id, state, reason }) => [id, state, reason])).toEqual([
+			[unlisted.id, "failed", "exit code 7"],
+			[recorded.id, "failed", "exit code 7"],
+		]);
+		expect(hc.calls.filter((c) => c.startsWith("remove"))).toEqual([]);
+	});
+
+	it("records a finish before it removes the terminal, and removes only the run's own", async () => {
+		const hc = terminals();
+		const live = run("01M7JT0TFJB7MF38VYDWCG0950", { state: "live" });
+		const other = run("01M7JT0TFJB7MF38VYDWCG0951", { state: "ended" });
+		value(await Runs.insert(host, live, "t"));
+		value(await Runs.insert(host, other, "t"));
+		hc.held.push(
+			// The run's own terminal, its program ended.
+			{
+				address: "t6",
+				name: live.session,
+				run: live.id,
+				status: { state: "ended" },
+			},
+			// The other run's name, held by a terminal kabane did not start, and one labelled with
+			// another run.
+			{ address: "t7", name: other.session, status: { state: "ended" } },
+			{
+				address: "t8",
+				name: other.session,
+				run: live.id,
+				status: { state: "ended" },
+			},
+		);
+		let stateAtRemove: string | undefined;
+		const runtime: Runtime = {
+			...hc.runtime,
+			remove: async (t) => {
+				stateAtRemove = value(await Runs.list(host, project.scopeUri)).find(
+					(r) => r.id === live.id,
+				)?.state;
+				return hc.runtime.remove?.(t) ?? ok(undefined);
+			},
+		};
+		const outcome = await prune(runtime);
+		expect(outcome.exitCode).toBe(0);
+		expect(stateAtRemove).toBe("ended");
+		expect(hc.calls.filter((c) => c.startsWith("remove"))).toEqual([
+			"remove t6",
+		]);
+		expect(hc.held.map((t) => [t.address, t.removed ?? false])).toEqual([
+			["t6", true],
+			["t7", false],
+			["t8", false],
+		]);
 	});
 });

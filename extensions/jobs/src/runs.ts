@@ -497,6 +497,7 @@ export namespace Runs {
 				const retired = await retire(host, runtime, {
 					run,
 					terminal: terminal.address,
+					listed: terminal.status,
 					targetOf,
 					actor,
 				});
@@ -510,7 +511,9 @@ export namespace Runs {
 
 	/**
 	 * Retire one terminal `verdict` judged done with, judging it again first on its state and its
-	 * target's as they are now: an issue reopened since the listing keeps its agent.
+	 * target's as they are now: an issue reopened since the listing keeps its agent. A terminal gone
+	 * meanwhile counts as removed: the last state its program reported is recorded, unless the run
+	 * already records a finish, which another reader saw last and keeps.
 	 */
 	const retire = async (
 		host: Local,
@@ -518,46 +521,100 @@ export namespace Runs {
 		{
 			run,
 			terminal,
+			listed,
 			targetOf,
 			actor,
 		}: {
 			run: Run;
 			terminal: string;
+			/** The state the listing read. */
+			listed: Status;
 			targetOf: (run: Run) => Promise<Result<Target | undefined>>;
 			actor: string;
 		},
 	): Promise<Result<Pick<Pruned, "outcome" | "why">>> => {
-		let now = await runtime.get(terminal);
+		/** The terminal as it is now; undefined once it is gone. */
+		const look = async (): Promise<Result<Status | undefined>> => {
+			const held = await runtime.held?.([run.session]);
+			if (held === undefined) return ok(undefined);
+			if (!held.ok) return held;
+			return ok(
+				held.value.find((one) => one.address === terminal && one.run === run.id)
+					?.status,
+			);
+		};
+		const GONE = "its terminal was already removed";
+		let last = listed;
+		let now = await look();
 		if (!now.ok) return now;
+		if (now.value === undefined)
+			return record(host, run, last, actor, { outcome: "retired", why: GONE });
+		last = now.value;
 		const target = await targetOf(run);
 		if (!target.ok) return target;
-		const judged = verdict(now.value, target.value);
+		const judged = verdict(last, target.value);
 		if (!judged.retire) return ok({ outcome: "kept", why: judged.why });
-		if (!finished(now.value.state)) {
+		if (!finished(last.state)) {
 			const stopped = await runtime.stop(terminal);
 			if (!stopped.ok) return stopped;
 			for (
 				const until = Date.now() + ENDING_MS;
-				now.ok && !finished(now.value.state) && Date.now() < until;
-				now = await runtime.get(terminal)
-			)
+				now.ok && now.value !== undefined && !finished(now.value.state);
+				now = await look()
+			) {
+				last = now.value;
+				if (Date.now() >= until)
+					return err(
+						new Error(
+							`its program is still ${describe(last)} after ${runtime.name} was told to end it; the terminal stays`,
+						),
+					);
 				await Bun.sleep(200);
+			}
 			if (!now.ok) return now;
-			if (!finished(now.value.state))
-				return err(
-					new Error(
-						`its program is still ${describe(now.value)} after ${runtime.name} was told to end it; the terminal stays`,
-					),
-				);
+			if (now.value === undefined)
+				return record(host, run, last, actor, {
+					outcome: "retired",
+					why: `${judged.why}; ${GONE}`,
+				});
+			last = now.value;
 		}
-		const { state, reason } = now.value;
-		if (state !== run.state || reason !== run.reason) {
-			const recorded = await setState(host, run.id, state, actor, reason);
-			if (!recorded.ok) return recorded;
-		}
+		const recorded = await record(host, run, last, actor, {
+			outcome: "retired",
+			why: judged.why,
+		});
+		if (!recorded.ok) return recorded;
 		const removed = await runtime.remove?.(terminal);
 		if (removed !== undefined && !removed.ok) return removed;
-		return ok({ outcome: "retired", why: judged.why });
+		return recorded;
+	};
+
+	/**
+	 * Records `status` on `run` when its program finished and the stored run does not already say
+	 * how it finished; resolves to `done`.
+	 */
+	const record = async (
+		host: Local,
+		run: Run,
+		status: Status,
+		actor: string,
+		done: Pick<Pruned, "outcome" | "why">,
+	): Promise<Result<Pick<Pruned, "outcome" | "why">>> => {
+		if (!finished(status.state)) return ok(done);
+		const stored = await host.store.read((db) =>
+			select(host.z, db, "id = ?", [run.id]),
+		);
+		if (!stored.ok) return stored;
+		const now = stored.value[0] ?? run;
+		if (finished(now.state)) return ok(done);
+		const written = await setState(
+			host,
+			run.id,
+			status.state,
+			actor,
+			status.reason,
+		);
+		return written.ok ? ok(done) : written;
 	};
 
 	const select = (
