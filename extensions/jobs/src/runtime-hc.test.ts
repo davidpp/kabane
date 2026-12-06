@@ -153,9 +153,13 @@ const PROBE_IDLE = JSON.stringify({
 	turn: 0,
 });
 
-it("lists the named terminals of this machine from hc ls, and reads whose each is from hc get", () => {
-	expect(HcRuntime.listed(z, LISTED)).toEqual(ok(["t1g0", "t1g2"]));
-	expect(HcRuntime.listed(z, "{}").ok).toBe(false);
+it("lists this machine's terminals with a given name from hc ls, and reads whose each is from hc get", () => {
+	const names = new Set(["jcab769-foreign", "probe-fayp8z", "build"]);
+	expect(HcRuntime.listed(z, LISTED, names)).toEqual(ok(["t1g0", "t1g2"]));
+	expect(HcRuntime.listed(z, LISTED, new Set(["probe-fayp8z"]))).toEqual(
+		ok(["t1g2"]),
+	);
+	expect(HcRuntime.listed(z, "{}", names).ok).toBe(false);
 	expect(HcRuntime.held(z, PROBE_IDLE)).toEqual(
 		ok({
 			address: "t1g2",

@@ -1025,4 +1025,28 @@ describe("kabane runs prune", () => {
 		expect(previewed.text).toStartWith(`Would remove ${ended.session} (t1)`);
 		expect(hc.held[0]?.removed).toBeUndefined();
 	});
+	it("asks hc only for the sessions of this project's runs, and nothing when it has none", async () => {
+		const hc = terminals();
+		const names: (readonly string[])[] = [];
+		const runtime: Runtime = {
+			...hc.runtime,
+			held: (asked) => {
+				names.push(asked);
+				return hc.runtime.held?.(asked) ?? Promise.resolve(ok([]));
+			},
+		};
+		const empty = await prune(runtime);
+		expect([empty.exitCode, names]).toEqual([0, []]);
+		const mine = run("01M7JT0TFJB7MF38VYDWCG0910", { state: "ended" });
+		value(await Runs.insert(host, mine, "t"));
+		value(
+			await Runs.insert(
+				host,
+				run("01M7JT0TFJB7MF38VYDWCG0911", { scope: "kabane://scope/other" }),
+				"t",
+			),
+		);
+		await prune(runtime, "--dry-run");
+		expect(names).toEqual([[mine.session]]);
+	});
 });

@@ -59,10 +59,15 @@ export namespace HcRuntime {
 	export const RUN_LABEL = "kabane.run";
 
 	/**
-	 * The named terminals `hc ls --all --json` printed, on this machine: a kabane run is always
-	 * named, and one on another machine (`machine/t7`) is not this device's.
+	 * The addresses of the terminals `hc ls --all --json` printed that carry one of `names`, on this
+	 * machine: a run's terminal has its session as its name, and one on another machine
+	 * (`machine/t7`) is not this device's.
 	 */
-	export const listed = (z: Host["z"], stdout: string): Result<string[]> => {
+	export const listed = (
+		z: Host["z"],
+		stdout: string,
+		names: ReadonlySet<string>,
+	): Result<string[]> => {
 		const json = trySync((): unknown => JSON.parse(stdout));
 		if (!json.ok)
 			return err(new Error(`hc ls printed no JSON: ${stdout.slice(0, 200)}`));
@@ -75,7 +80,10 @@ export namespace HcRuntime {
 			);
 		return ok(
 			parsed.data.terminals
-				.filter(({ address, name }) => name && !address.includes("/"))
+				.filter(
+					({ address, name }) =>
+						name && names.has(name) && !address.includes("/"),
+				)
 				.map(({ address }) => address),
 		);
 	};
@@ -264,13 +272,13 @@ export namespace HcRuntime {
 				const stopped = await call("kill", terminal, ["--json", terminal]);
 				return stopped.ok ? ok(undefined) : stopped;
 			},
-			held: async () => {
+			held: async (names) => {
 				const blocked = missing();
 				if (blocked !== undefined) return err(new Error(blocked));
 				const ls = await exec(["ls", "--all", "--json"]);
 				if (!ls.ok) return ls;
 				if (ls.value.code !== 0) return err(failure(z, "ls", ls.value));
-				const addresses = listed(z, ls.value.stdout);
+				const addresses = listed(z, ls.value.stdout, new Set(names));
 				if (!addresses.ok) return addresses;
 				const found: Runtime.Held[] = [];
 				for (const address of addresses.value) {

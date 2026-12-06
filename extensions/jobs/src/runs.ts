@@ -449,16 +449,17 @@ export namespace Runs {
 	): Promise<Result<Pruned[]>> => {
 		if (runtime.held === undefined || runtime.remove === undefined)
 			return ok([]);
-		const held = await runtime.held();
+		const candidates = runs.filter(
+			(run) =>
+				run.machine === host.device &&
+				run.runtime === runtime.name &&
+				run.session !== STARTING,
+		);
+		if (candidates.length === 0) return ok([]);
+		const held = await runtime.held(candidates.map((run) => run.session));
 		if (!held.ok) return held;
 		const pruned: Pruned[] = [];
-		for (const run of runs) {
-			if (
-				run.machine !== host.device ||
-				run.runtime !== runtime.name ||
-				run.session === STARTING
-			)
-				continue;
+		for (const run of candidates) {
 			for (const terminal of held.value) {
 				if (terminal.run !== run.id || terminal.name !== run.session) continue;
 				const target = await targetOf(run);
