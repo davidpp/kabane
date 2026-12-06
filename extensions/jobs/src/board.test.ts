@@ -1196,6 +1196,11 @@ describe("kabane runs prune", () => {
 		const outcome = await prune(runtime);
 		expect(outcome.exitCode).toBe(0);
 		expect(stateAtRemove).toBe("ended");
+		// Only the run's own terminal is reported, let alone removed.
+		expect(outcome.text?.split("\n")[0]).toStartWith(
+			`Removed ${live.session} (t6)`,
+		);
+		expect(outcome.text).not.toMatch(/\(t7\)|\(t8\)/);
 		expect(hc.calls.filter((c) => c.startsWith("remove"))).toEqual([
 			"remove t6",
 		]);
