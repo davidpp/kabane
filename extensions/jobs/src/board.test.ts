@@ -1201,4 +1201,42 @@ describe("kabane runs prune", () => {
 			["t8", false],
 		]);
 	});
+	it("reclaims a run stamped with this device's old hostname, and leaves another device's", async () => {
+		const hc = terminals();
+		const legacy = run("01M7JT0TFJB7MF38VYDWCG0960", {
+			machine: "previous-host.local",
+			state: "live",
+		});
+		const foreign = run("01M7JT0TFJB7MF38VYDWCG0961", {
+			machine: "studio",
+			state: "live",
+		});
+		value(await Runs.insert(host, legacy, "t"));
+		value(await Runs.insert(host, foreign, "t"));
+		hc.held.push({
+			address: "t9",
+			name: legacy.session,
+			run: legacy.id,
+			status: { state: "failed", reason: "exit code 7" },
+		});
+		const machines = async () =>
+			Object.fromEntries(
+				value(await Runs.list(host, project.scopeUri)).map((r) => [
+					r.id,
+					[r.machine, r.state],
+				]),
+			);
+		const previewed = await prune(hc.runtime, "--dry-run");
+		expect(previewed.text).toStartWith(`Would remove ${legacy.session} (t9)`);
+		expect(await machines()).toEqual({
+			[legacy.id]: ["previous-host.local", "live"],
+			[foreign.id]: ["studio", "live"],
+		});
+		const applied = await prune(hc.runtime);
+		expect(applied.text).toStartWith(`Removed ${legacy.session} (t9)`);
+		expect(await machines()).toEqual({
+			[legacy.id]: ["test", "failed"],
+			[foreign.id]: ["studio", "live"],
+		});
+	});
 });

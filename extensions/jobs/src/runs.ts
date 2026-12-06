@@ -428,7 +428,8 @@ export namespace Runs {
 	const ENDING_MS = 10_000;
 
 	/**
-	 * The terminals this device's `runs` still have in `runtime`, each judged by `verdict`; with
+	 * The terminals this device's `runs` still have in `runtime`, each judged by `verdict`, a run
+	 * stamped with this device's old hostname restamped when it is applied; with
 	 * `apply`, each one retired: a live program ended, its final state recorded on the run, then the
 	 * terminal removed with its screen and history. A terminal is the run's only when its name is
 	 * the run's session and its label names the run, so a terminal kabane did not start is never
@@ -452,61 +453,94 @@ export namespace Runs {
 	): Promise<Result<Pruned[]>> => {
 		if (runtime.held === undefined || runtime.remove === undefined)
 			return ok([]);
+		// Another machine's runs too: one stamped with this device's old hostname is this device's
+		// when a terminal here carries its label, which no other device's run can (`reconcile`).
 		const candidates = runs.filter(
-			(run) =>
-				run.machine === host.device &&
-				run.runtime === runtime.name &&
-				run.session !== STARTING,
+			(run) => run.runtime === runtime.name && run.session !== STARTING,
 		);
 		if (candidates.length === 0) return ok([]);
 		const held = await runtime.held(candidates.map((run) => run.session));
 		if (!held.ok) return held;
 		const pruned: Pruned[] = [];
-		for (const run of candidates) {
+		for (const stored of candidates) {
 			for (const terminal of held.value) {
-				if (terminal.run !== run.id || terminal.name !== run.session) continue;
-				const target = await targetOf(run);
-				const at = {
-					run,
-					terminal: terminal.address,
-					...(run.target === undefined
-						? {}
-						: {
-								on: target.ok
-									? (target.value?.shortId ?? run.target.id)
-									: run.target.id,
-							}),
-				};
-				if (!target.ok) {
-					pruned.push({
-						...at,
-						outcome: "failed",
-						why: `reading ${run.target?.id} failed, so the terminal stays: ${target.error.message}`,
-					});
+				if (terminal.run !== stored.id || terminal.name !== stored.session)
 					continue;
-				}
-				const seen = verdict(terminal.status, target.value);
-				if (!seen.retire || !apply) {
-					pruned.push({
-						...at,
-						outcome: seen.retire ? "would-retire" : "kept",
-						why: seen.why,
-					});
-					continue;
-				}
-				const retired = await retire(host, runtime, {
-					run,
-					terminal: terminal.address,
-					listed: terminal.status,
+				const one = await pruneOne(host, runtime, {
+					stored,
+					terminal,
 					targetOf,
 					actor,
+					apply,
 				});
-				if (!retired.ok)
-					pruned.push({ ...at, outcome: "failed", why: retired.error.message });
-				else pruned.push({ ...at, ...retired.value });
+				if (!one.ok) return one;
+				pruned.push(one.value);
 			}
 		}
 		return ok(pruned);
+	};
+
+	/** What `prune` does with one terminal `stored`'s own: judge it, and with `apply`, retire it. */
+	const pruneOne = async (
+		host: Local,
+		runtime: Runtime,
+		{
+			stored,
+			terminal,
+			targetOf,
+			actor,
+			apply,
+		}: {
+			stored: Run;
+			terminal: Runtime.Held;
+			targetOf: (run: Run) => Promise<Result<Target | undefined>>;
+			actor: string;
+			apply: boolean;
+		},
+	): Promise<Result<Pruned>> => {
+		let run = stored;
+		if (run.machine !== host.device && apply) {
+			const moved = await setMachine(host, run.id, host.device, actor);
+			if (!moved.ok) return moved;
+			run = { ...run, machine: host.device };
+		}
+		const target = await targetOf(run);
+		const at = {
+			run,
+			terminal: terminal.address,
+			...(run.target === undefined
+				? {}
+				: {
+						on: target.ok
+							? (target.value?.shortId ?? run.target.id)
+							: run.target.id,
+					}),
+		};
+		if (!target.ok)
+			return ok({
+				...at,
+				outcome: "failed",
+				why: `reading ${run.target?.id} failed, so the terminal stays: ${target.error.message}`,
+			});
+		const seen = verdict(terminal.status, target.value);
+		if (!seen.retire || !apply)
+			return ok({
+				...at,
+				outcome: seen.retire ? "would-retire" : "kept",
+				why: seen.why,
+			});
+		const retired = await retire(host, runtime, {
+			run,
+			terminal: terminal.address,
+			listed: terminal.status,
+			targetOf,
+			actor,
+		});
+		return ok(
+			retired.ok
+				? { ...at, ...retired.value }
+				: { ...at, outcome: "failed", why: retired.error.message },
+		);
 	};
 
 	/**
