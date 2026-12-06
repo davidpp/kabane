@@ -1294,4 +1294,27 @@ describe("kabane runs prune", () => {
 		expect(hc.calls.filter((c) => c !== "held")).toEqual([]);
 		expect(hc.held.at(-1)?.status.state).toBe("live");
 	});
+	it("ends an idle agent on a done issue, records it ended, then removes its terminal", async () => {
+		const hc = terminals();
+		const idle = run("01M7JT0TFJB7MF38VYDWCG0980", { state: "idle" });
+		value(await Runs.insert(host, idle, "t"));
+		hc.held.push({
+			address: "t12",
+			name: idle.session,
+			run: idle.id,
+			status: { state: "idle" },
+		});
+		value(await Planner.updateTask(home, issue.id, { state: "done" }));
+		const outcome = await prune(hc.runtime);
+		expect(outcome.exitCode).toBe(0);
+		expect(outcome.text).toStartWith(
+			`Removed ${idle.session} (t12) of run ${idle.id} (research on ${issue.shortId}): ${issue.shortId} is done and its agent is idle.`,
+		);
+		expect(
+			hc.calls.filter((c) => c.startsWith("stop") || c.startsWith("remove")),
+		).toEqual(["stop t12", "remove t12"]);
+		expect(value(await Runs.list(host, project.scopeUri))[0]?.state).toBe(
+			"ended",
+		);
+	});
 });
