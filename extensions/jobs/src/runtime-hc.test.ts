@@ -125,8 +125,8 @@ it("refuses an empty or blank terminal in every method before it looks for hc", 
 });
 
 // `hc ls --all --json` and `hc get --json` from hc 0.1.23, trimmed: a run kabane started, idle,
-// beside a terminal of the human's that has no name, one with a name and no kabane label, and a
-// terminal on another machine.
+// beside a terminal of the human's that has no name and one with a name and no kabane label. The
+// terminal on another machine is written from hc's help (`machine/t7`), not recorded.
 const LISTED = JSON.stringify({
 	hidden_finished: 0,
 	machines: [],

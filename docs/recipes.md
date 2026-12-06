@@ -280,6 +280,10 @@ agent such as Claude Code stays open after its last turn. Kabane removes neither
 | its agent is `idle` and the issue or job is open, someday included, or the run has none | keeps it: idle is a turn that ended, which your reply or the job's next fire picks up |
 | `running`, `waiting`, `error`, or `live` (its program never reported a state) | keeps it |
 
+A run prune keeps is yours to end: when you know it is finished, a Claude Code run that stays
+`live` for instance, `kabane runs stop <id>` ends its program and the next prune removes the
+terminal.
+
 It touches only a terminal whose name is a run's session and whose `kabane.run` label is that
 run's id, so a terminal kabane did not start is never listed. It reads each one's state again
 just before it acts, and records the run's final state before it removes the terminal. The run
