@@ -297,8 +297,7 @@ The run stays in `kabane runs --ended`. What goes is the terminal's screen and h
 prune, `kabane runs read`, `send`, `attach` and `stop` on that run fail with `Run <id> has no
 terminal left in hc`. They never act on another terminal that took the freed name. What the
 agent wrote on the issue or job stays there. Whether a transcript survives elsewhere depends on
-the harness. Claude Code, for one, keeps its sessions under `~/.claude/projects`. A plain shell
-program keeps none.
+the harness: a plain shell program keeps none.
 
 `--dry-run` prints the same lines, with `Would remove` for what it would remove, and changes
 nothing. Running it again removes nothing it removed before. prune takes only bare `--all` and
