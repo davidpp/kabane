@@ -3,7 +3,7 @@
 // writes back the ones that moved. A run started on another device, or in a runtime this kabane
 // does not have, shows what was last recorded.
 import { basename } from "node:path";
-import type { Extension, Host, Outcome } from "@kabane/extension";
+import type { Extension, Host, Outcome, Result } from "@kabane/extension";
 import { Harness } from "./harness";
 import type { JobsHost } from "./jobs-host";
 import { ok } from "./result";
@@ -205,23 +205,22 @@ const prune = async (
 	if (missing !== undefined) return host.outcome.failure(missing);
 	const stored = await Runs.list(host, scope);
 	if (!stored.ok) return host.outcome.failure(stored.error);
-	const targets = new Map<string, Runs.Target | undefined>();
-	const targetOf = async (run: Runs.Run) => {
-		if (run.target === undefined) return undefined;
+	// Read on every call, never cached: an issue reopened mid-prune keeps its agent (JCAB-772).
+	const targetOf = async (
+		run: Runs.Run,
+	): Promise<Result<Runs.Target | undefined>> => {
+		if (run.target === undefined) return ok(undefined);
 		const { id } = run.target;
-		if (!targets.has(id)) {
-			const task = await host.record.get({ id });
-			targets.set(
-				id,
-				task.ok && task.value
-					? {
-							shortId: task.value.shortId ?? id,
-							...(task.value.state ? { state: task.value.state } : {}),
-						}
-					: { shortId: id },
-			);
-		}
-		return targets.get(id);
+		const task = await host.record.get({ id });
+		if (!task.ok) return task;
+		return ok(
+			task.value
+				? {
+						shortId: task.value.shortId ?? id,
+						...(task.value.state ? { state: task.value.state } : {}),
+					}
+				: { shortId: id },
+		);
 	};
 	const pruned = await Runs.prune(host, runtime, {
 		runs: stored.value,
@@ -237,8 +236,7 @@ const prune = async (
 			`No ${runtime.name} terminals of runs${where} are left to prune.`,
 		);
 	const lines = [];
-	for (const { run, terminal, outcome, why } of pruned.value) {
-		const on = (await targetOf(run))?.shortId;
+	for (const { run, on, terminal, outcome, why } of pruned.value) {
 		lines.push(
 			`${PRUNED[outcome]} ${run.session} (${terminal}) of run ${run.id} (${run.recipe.name}${on ? ` on ${on}` : ""}): ${why}.`,
 		);

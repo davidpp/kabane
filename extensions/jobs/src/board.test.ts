@@ -1049,4 +1049,68 @@ describe("kabane runs prune", () => {
 		await prune(runtime, "--dry-run");
 		expect(names).toEqual([[mine.session]]);
 	});
+	it("keeps an idle agent whose issue reopened after the listing judged it, and stops nothing", async () => {
+		const hc = terminals();
+		const idle = run("01M7JT0TFJB7MF38VYDWCG0920", { state: "idle" });
+		value(await Runs.insert(host, idle, "t"));
+		hc.held.push({
+			address: "t2",
+			name: idle.session,
+			run: idle.id,
+			status: { state: "idle" },
+		});
+		value(await Planner.updateTask(home, issue.id, { state: "done" }));
+		// The issue reopens once prune has listed the terminal and judged it.
+		const runtime: Runtime = {
+			...hc.runtime,
+			get: async (t) => {
+				value(await Planner.updateTask(home, issue.id, { state: "next" }));
+				return hc.runtime.get(t);
+			},
+		};
+		const outcome = await prune(runtime);
+		expect(outcome.exitCode).toBe(0);
+		expect(outcome.text).toStartWith(`Kept ${idle.session} (t2)`);
+		expect(outcome.text).toContain(`${issue.shortId} is next`);
+		expect(
+			hc.calls.filter((c) => !c.startsWith("get") && c !== "held"),
+		).toEqual([]);
+	});
+
+	it("keeps the terminal and fails when its issue cannot be read, instead of calling it absent", async () => {
+		const hc = terminals();
+		const ended = run("01M7JT0TFJB7MF38VYDWCG0930", { state: "ended" });
+		value(await Runs.insert(host, ended, "t"));
+		hc.held.push({
+			address: "t3",
+			name: ended.session,
+			run: ended.id,
+			status: { state: "ended" },
+		});
+		const broken: JobsHost = {
+			...host,
+			record: {
+				...host.record,
+				get: async () => err(new Error("tasks: a row kabane cannot read")),
+			},
+		};
+		const outcome = await runsCommand(broken, hc.runtime).run(
+			parseArgs(["prune"]),
+			{
+				home,
+				store: home,
+				cwd: project.root,
+				actor: "tester",
+				harnessMode: "auto",
+				device: "test",
+				settings: Settings.port(async () => ok([])),
+			},
+		);
+		expect(outcome.exitCode).toBe(1);
+		expect(outcome.text).toContain(
+			`Could not remove ${ended.session} (t3) of run ${ended.id} (research on ${issue.id}): reading ${issue.id} failed, so the terminal stays: tasks: a row kabane cannot read.`,
+		);
+		expect(outcome.text).not.toContain("not on this device");
+		expect(hc.held[0]?.removed).toBeUndefined();
+	});
 });

@@ -416,6 +416,8 @@ export namespace Runs {
 	/** One owned terminal `prune` found, and what it did with it. */
 	export type Pruned = {
 		run: Run;
+		/** The short id of the run's issue or job, as `targetOf` read it. */
+		on?: string;
 		/** The terminal's address in its runtime. */
 		terminal: string;
 		outcome: "kept" | "would-retire" | "retired" | "failed";
@@ -442,7 +444,8 @@ export namespace Runs {
 			apply,
 		}: {
 			runs: Run[];
-			targetOf: (run: Run) => Promise<Target | undefined>;
+			/** The run's target as it is now; read again before each terminal is retired. */
+			targetOf: (run: Run) => Promise<Result<Target | undefined>>;
 			actor: string;
 			apply: boolean;
 		},
@@ -463,8 +466,26 @@ export namespace Runs {
 			for (const terminal of held.value) {
 				if (terminal.run !== run.id || terminal.name !== run.session) continue;
 				const target = await targetOf(run);
-				const seen = verdict(terminal.status, target);
-				const at = { run, terminal: terminal.address };
+				const at = {
+					run,
+					terminal: terminal.address,
+					...(run.target === undefined
+						? {}
+						: {
+								on: target.ok
+									? (target.value?.shortId ?? run.target.id)
+									: run.target.id,
+							}),
+				};
+				if (!target.ok) {
+					pruned.push({
+						...at,
+						outcome: "failed",
+						why: `reading ${run.target?.id} failed, so the terminal stays: ${target.error.message}`,
+					});
+					continue;
+				}
+				const seen = verdict(terminal.status, target.value);
 				if (!seen.retire || !apply) {
 					pruned.push({
 						...at,
@@ -476,7 +497,7 @@ export namespace Runs {
 				const retired = await retire(host, runtime, {
 					run,
 					terminal: terminal.address,
-					target,
+					targetOf,
 					actor,
 				});
 				if (!retired.ok)
@@ -487,20 +508,30 @@ export namespace Runs {
 		return ok(pruned);
 	};
 
-	/** Retire one terminal `verdict` judged done with, judging it again first. */
+	/**
+	 * Retire one terminal `verdict` judged done with, judging it again first on its state and its
+	 * target's as they are now: an issue reopened since the listing keeps its agent.
+	 */
 	const retire = async (
 		host: Local,
 		runtime: Runtime,
 		{
 			run,
 			terminal,
-			target,
+			targetOf,
 			actor,
-		}: { run: Run; terminal: string; target?: Target; actor: string },
+		}: {
+			run: Run;
+			terminal: string;
+			targetOf: (run: Run) => Promise<Result<Target | undefined>>;
+			actor: string;
+		},
 	): Promise<Result<Pick<Pruned, "outcome" | "why">>> => {
 		let now = await runtime.get(terminal);
 		if (!now.ok) return now;
-		const judged = verdict(now.value, target);
+		const target = await targetOf(run);
+		if (!target.ok) return target;
+		const judged = verdict(now.value, target.value);
 		if (!judged.retire) return ok({ outcome: "kept", why: judged.why });
 		if (!finished(now.value.state)) {
 			const stopped = await runtime.stop(terminal);
