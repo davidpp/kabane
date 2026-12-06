@@ -172,6 +172,25 @@ const PRUNED: Record<Runs.Pruned["outcome"], string> = {
 	failed: "Could not remove",
 };
 
+/** The switches `runs prune` takes; `as` is kabane's own, read before any command runs. */
+const PRUNE_FLAGS = new Set(["all", "dry-run"]);
+
+/**
+ * Why `runs prune`'s flags cannot be trusted, or undefined: an unknown one, or a value on a
+ * switch. Either would otherwise remove what the caller meant only to preview.
+ */
+const misflagged = (
+	flags: Record<string, string | boolean | string[]>,
+): string | undefined => {
+	for (const [name, value] of Object.entries(flags)) {
+		if (name === "as") continue;
+		if (!PRUNE_FLAGS.has(name)) return `Unknown flag for runs prune: --${name}`;
+		if (value !== true)
+			return `--${name} takes no value; give it on its own, as --${name}`;
+	}
+	return undefined;
+};
+
 /**
  * `kabane runs prune`: the terminals of this project's runs, or every project's with `all`, that
  * `Runs.verdict` judges done with, removed; with `dryRun`, only said.
@@ -334,6 +353,8 @@ export const runsCommand = (
 						`Unexpected arguments: ${args.positionals.slice(1).join(" ")}`,
 						USAGE,
 					);
+				const wrong = misflagged(args.flags);
+				if (wrong !== undefined) return host.outcome.usage(wrong, USAGE);
 				const dryRun = host.args.flagBool(args, "dry-run");
 				if (host.args.flagBool(args, "all"))
 					return prune(host, runtime, ctx.actor, { scope: undefined, dryRun });

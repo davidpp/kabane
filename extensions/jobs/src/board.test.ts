@@ -942,3 +942,87 @@ describe("RecipeJobs", () => {
 		});
 	});
 });
+
+describe("kabane runs prune", () => {
+	/** hc's terminals, by address: what `held`, `get`, `stop` and `remove` see, and each call made. */
+	const terminals = () => {
+		type Terminal = Runtime.Held & { removed?: boolean };
+		const held: Terminal[] = [];
+		const calls: string[] = [];
+		const find = (t: string) =>
+			held.find((one) => !one.removed && (one.address === t || one.name === t));
+		const runtime: Runtime = {
+			...scripted().runtime,
+			get: async (t) => {
+				calls.push(`get ${t}`);
+				return ok(find(t)?.status ?? { state: "ended" });
+			},
+			stop: async (t) => {
+				calls.push(`stop ${t}`);
+				const one = find(t);
+				if (one) one.status = { state: "ended" };
+				return ok(undefined);
+			},
+			held: async (names?: readonly string[]) => {
+				calls.push("held");
+				return ok(
+					held.filter(
+						(one) =>
+							!one.removed && (names === undefined || names.includes(one.name)),
+					),
+				);
+			},
+			remove: async (t) => {
+				calls.push(`remove ${t}`);
+				const one = find(t);
+				if (one && !Runs.finished(one.status.state))
+					return err(
+						new Error(`hc rm failed (exit 1): ${t} is live; kill it first`),
+					);
+				if (one) one.removed = true;
+				return ok(undefined);
+			},
+		};
+		return { runtime, held, calls };
+	};
+
+	const prune = (runtime: Runtime, ...argv: string[]) =>
+		runsCommand(host, runtime).run(parseArgs(["prune", ...argv]), {
+			home,
+			store: home,
+			cwd: project.root,
+			actor: "tester",
+			harnessMode: "auto",
+			device: "test",
+			settings: Settings.port(async () => ok([])),
+		});
+
+	it("refuses a valued, unknown or value-swallowing flag before it reads or removes anything", async () => {
+		const hc = terminals();
+		const ended = run("01M7JT0TFJB7MF38VYDWCG0900", { state: "ended" });
+		value(await Runs.insert(host, ended, "t"));
+		hc.held.push({
+			address: "t1",
+			name: ended.session,
+			run: ended.id,
+			status: { state: "ended" },
+		});
+		for (const argv of [
+			["--dry-run=true"],
+			["--dry-run=false"],
+			["--dryrun"],
+			["--dry-run", "now"],
+			["--all=yes"],
+			["--scope", "elsewhere"],
+		]) {
+			const outcome = await prune(hc.runtime, ...argv);
+			expect([argv, outcome.exitCode]).toEqual([argv, 2]);
+		}
+		expect(hc.calls).toEqual([]);
+		expect(hc.held[0]?.removed).toBeUndefined();
+		const previewed = await prune(hc.runtime, "--dry-run", "--all");
+		expect(previewed.exitCode).toBe(0);
+		expect(previewed.text).toStartWith(`Would remove ${ended.session} (t1)`);
+		expect(hc.held[0]?.removed).toBeUndefined();
+	});
+});
