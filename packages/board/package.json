@@ -26,8 +26,8 @@
 		"@kabane/extension": "workspace:*",
 		"@kabane/questions": "workspace:*",
 		"@kabane/registry": "workspace:*",
-		"@opentui/core": "0.9.9",
-		"@opentui/react": "0.9.9",
+		"@opentui/core": "0.9.12",
+		"@opentui/react": "0.9.12",
 		"diff": "9.0.0",
 		"react": "19.3.1"
 	},
@@ -37,7 +37,7 @@
 		"@kabane/sqlite": "workspace:*",
 		"@kabane/work": "workspace:*",
 		"@types/bun": "1.4.5",
-		"@types/react": "19.3.2",
+		"@types/react": "19.3.3",
 		"tsgo": "npm:typescript@7.0.2"
 	}
 }
