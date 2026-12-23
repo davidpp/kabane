@@ -21,7 +21,7 @@
 		"clean": "rm -rf node_modules"
 	},
 	"dependencies": {
-		"@agentclientprotocol/sdk": "2.12.0",
+		"@agentclientprotocol/sdk": "2.13.2",
 		"@kabane/core": "workspace:*",
 		"zod": "4.6.7"
 	},
