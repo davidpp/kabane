@@ -218,7 +218,7 @@ it("moves a recipes device's tables, versions, ops and declarations to the jobs 
 		await read<{ v: number }>(
 			"SELECT max(version) AS v FROM schema_migrations_jobs_runs",
 		),
-	).toEqual([{ v: 4 }]);
+	).toEqual([{ v: 5 }]);
 	expect(
 		await read<{ v: number }>(
 			"SELECT max(version) AS v FROM schema_migrations_jobs",
@@ -254,7 +254,7 @@ it("moves a recipes device's tables, versions, ops and declarations to the jobs 
 		),
 	).toEqual([
 		{ tbl: "jobs_jobs", module: "jobs", module_schema: 7 },
-		{ tbl: "jobs_runs", module: "jobs-runs", module_schema: 4 },
+		{ tbl: "jobs_runs", module: "jobs-runs", module_schema: 5 },
 	]);
 
 	// The stores read the moved rows.

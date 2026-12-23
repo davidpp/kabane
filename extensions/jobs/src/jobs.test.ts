@@ -95,13 +95,12 @@ it.each(
 	});
 });
 
-it("a fresh job stops the idle runs and starts one, leaving ended runs alone", () => {
+it("a fresh job starts a new run without touching idle predecessors", () => {
 	const idle = run("A", "idle");
 	expect(Jobs.decide("fresh", [idle, run("C", "ended")])).toEqual({
 		kind: "start",
-		stop: [idle],
 	});
-	expect(Jobs.decide("fresh", [])).toEqual({ kind: "start", stop: [] });
+	expect(Jobs.decide("fresh", [])).toEqual({ kind: "start" });
 });
 
 it("a kept job wakes its newest idle run and stops nothing", () => {
@@ -114,9 +113,8 @@ it("a kept job wakes its newest idle run and stops nothing", () => {
 it("a kept job whose terminal ended, or that never ran, starts one", () => {
 	expect(Jobs.decide("keep", [run("C", "ended")])).toEqual({
 		kind: "start",
-		stop: [],
 	});
-	expect(Jobs.decide("keep", [])).toEqual({ kind: "start", stop: [] });
+	expect(Jobs.decide("keep", [])).toEqual({ kind: "start" });
 });
 
 const value = <T>(result: Result<T>): T => {

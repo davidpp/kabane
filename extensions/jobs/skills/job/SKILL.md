@@ -38,7 +38,10 @@ the extensions already listed by `kabane config get extensions`), and stop.
    comma-separated list, `--harness codex` or `--harness claude,--model,opus`. Otherwise leave it
    out; the recipe's harness, then `jobs.harness`, then `claude` applies.
 6. **The session.** `--session keep` when the human wants one conversation that remembers earlier
-   fires; otherwise leave it out, and each fire starts a fresh session.
+   fires; otherwise leave it out, and each fire starts a fresh session. Warn that even between
+   fires `job tick` stops idle fresh sessions. In both modes it records clean exits and stops,
+   then removes the terminal and its screen. Failed terminals stay for `runs read`. A last-second
+   resume can race hc's stop, so choose keep for conversations the human plans to continue.
 7. **The check.** Only when the human says to run "only when …", "only if there is …", or "skip
    it when …": `--check "<shell>"`, a command that exits 0 when the job has something to do, run
    with `sh -c` in the project's folder before each scheduled fire. A nonzero exit skips that

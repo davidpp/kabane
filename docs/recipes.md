@@ -187,7 +187,7 @@ Program Status Protocol; kabane never guesses a state from the screen:
 
 | State | The terminal |
 |---|---|
-| `live` | the program is open and has reported no status: a shell, or a harness that does not speak OSC 7501 |
+| `live` | the program is open and has reported no recognized status: a shell, or a harness that does not speak OSC 7501 |
 | `running` | the agent is working |
 | `waiting` | the agent is blocked on you: a permission or a question in the terminal. Answer it with `runs send <id> <text>`, or `runs attach <id>` to see it first |
 | `idle` | the agent's turn ended and the program is still open |
@@ -269,7 +269,8 @@ of runs with these fields:
 ### Clean up finished runs
 
 hc keeps a terminal after its program ends, so `kabane runs read` can still print it, and an
-agent such as Claude Code stays open after its last turn. Kabane removes neither on its own.
+agent such as Claude Code stays open after its last turn. Manual runs stay until you remove them.
+For [jobs](#jobs), `job tick` stops idle fresh sessions and removes cleanly ended terminals.
 `kabane runs prune` removes the terminals of this project's runs that are done with, and
 `--all` those of every project's runs on this device. Each terminal it finds is one of these:
 
@@ -443,13 +444,30 @@ like `job run`:
 3. on a scheduled fire, waits for the job’s configured HTTPS service as described below, then
    runs the job's shell check when it has one. When the check fails,
    starts nothing ([below](#fire-only-when-there-is-something-to-do)); `job run` skips this step;
-4. on a `fresh` job, stops each `idle` one, because a harness stays at its prompt after its
-   turn, then starts the recipe at the project's root, as `kabane run` would, with the job as
-   its target;
+4. on a `fresh` job, starts a new terminal at the project's root, with the job as its target;
 5. on a `keep` job, types the run's prompt into the newest `idle` run's terminal, as `kabane
    runs send` would, and stops and starts nothing. The harness answers it in the same
    conversation, so it remembers the earlier fires and keeps its prompt cache. When no terminal
    is left (its run `ended`, or hc no longer has it), it starts one as a `fresh` job does.
+
+**What happens to the terminal.** Every `job tick` also checks the terminals this device
+started for open jobs, including paused jobs and jobs not yet due. This includes `job run`
+and the board's Run now. A `fresh` job stops a harness that reports `idle` or `done`; a
+`keep` job leaves it open for reuse. In both modes, after the program exits cleanly or is
+stopped, the tick records the outcome, then removes the terminal **including its screen**.
+It runs the attention hook before cleanup. The run stays in `job show`, the board's job
+history and `runs --ended`; an attach command there cannot reopen a removed terminal.
+
+A failed process keeps its screen and failure reason. Use `runs read <id>` to inspect it.
+The tick leaves working, waiting, unrecognized and error states alone. It doesn't clean up
+manual `kabane run` terminals, even with a job as target, or adopt terminals started before
+this upgrade for cleanup or reuse. Preview old terminals with `runs prune --dry-run` before deciding what to remove.
+A cleanup error appears in the tick's output and the next tick tries again.
+
+Kabane checks the local terminal's address, name and `kabane.run` label and rechecks the
+idle turn just before stopping it. hc cannot make that check and stop atomic. If you intend
+to continue a conversation, choose `--session keep`: work resumed after the check, or not
+yet reported by the harness, can still be interrupted.
 
 A woken run stays one row in `kabane runs`, with the time it first started. `job show` reports
 when the job last fired; `job list` shows its next fire and the state of its latest run. Kabane adds no harness
@@ -605,7 +623,7 @@ When the kabane a tick runs is gone, such as an old install removed after a move
 one for the kabane you run. After you change your `PATH`, remove the tick and install it again. To remove it on
 macOS, `launchctl bootout gui/$(id -u)/com.kabane.job-tick` and delete the file; on Linux, delete
 the line with `crontab -e`. Its output goes to `job-tick.log` and `job-tick.error.log` in
-`KABANE_HOME`. A tick with nothing due does nothing, so ticking every minute is cheap.
+`KABANE_HOME`. A tick with nothing due still checks for attention and cleans up finished terminals.
 
 ## Settings
 

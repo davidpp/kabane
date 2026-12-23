@@ -53,6 +53,8 @@ export namespace HcRuntime {
 			address: z.string(),
 			name: z.string().nullish(),
 			labels: z.record(z.string(), z.string()).nullish(),
+			turn: z.number().optional(),
+			status_ms: z.number().nullish(),
 		});
 
 	/** The label `kabane run` starts every terminal with: the run's id. */
@@ -107,6 +109,8 @@ export namespace HcRuntime {
 			name: name ?? address,
 			...(run === undefined ? {} : { run }),
 			status: stateOf(parsed.data),
+			turn: parsed.data.turn,
+			statusAt: parsed.data.status_ms ?? undefined,
 		});
 	};
 
@@ -122,23 +126,30 @@ export namespace HcRuntime {
 	 */
 	export const stateOf = (terminal: Terminal | null): Runs.Status => {
 		if (terminal === null) return { state: "ended" };
-		if (terminal.state !== "live") {
+		if (terminal.state === "finished") {
 			if (terminal.reason === "killed") return { state: "ended" };
 			if (terminal.exit_code)
 				return { state: "failed", reason: `exit code ${terminal.exit_code}` };
 			if (terminal.signal)
 				return { state: "failed", reason: `signal ${terminal.signal}` };
-			if (terminal.reason === "holder_lost" || terminal.reason === "signaled")
-				return { state: "failed", reason: terminal.reason };
-			return { state: "ended" };
+			if (
+				terminal.exit_code === 0 &&
+				(terminal.reason == null || terminal.reason === "exited")
+			)
+				return { state: "ended" };
+			return {
+				state: "failed",
+				reason: terminal.reason ?? "unknown exit status",
+			};
 		}
+		if (terminal.state !== "live") return { state: "live" };
 		const word = terminal.status?.state;
 		if (word === "error")
 			return { state: "error", reason: terminal.status?.msg };
 		if (word === "working") return { state: "running" };
 		if (word === "blocked") return { state: "waiting" };
-		if (word === undefined) return { state: "live" };
-		return { state: "idle" };
+		if (word === "idle" || word === "done") return { state: "idle" };
+		return { state: "live" };
 	};
 
 	/** The run state `hc get --json` printed, or an err naming hc when it is not that shape. */
@@ -212,6 +223,29 @@ export namespace HcRuntime {
 			? "This run has no terminal: its start never recorded one"
 			: undefined;
 
+	const LOCAL_ADDRESS = /^t[a-z0-9]+$/;
+	export const startedSession = (
+		z: Host["z"],
+		name: string,
+		stdout: string,
+	): Result<{ name: string; address: string }> => {
+		const json = trySync((): unknown => JSON.parse(stdout));
+		if (!json.ok) return json;
+		const parsed = z
+			.object({
+				address: z.string().regex(LOCAL_ADDRESS),
+				name: z.literal(name),
+			})
+			.safeParse(json.value);
+		return parsed.success
+			? ok(parsed.data)
+			: err(
+					new Error(
+						`hc run did not return a local address for ${name}: ${parsed.error.message}`,
+					),
+				);
+	};
+
 	/** The runtime over the `hc` on PATH; `z` is the host's, which reads hc's JSON. */
 	export const runtime = (z: Host["z"]): Runtime => {
 		/** Why hc cannot act on `terminal`: it is unnamed, or hc is not on PATH. */
@@ -232,8 +266,23 @@ export namespace HcRuntime {
 				: err(failure(z, command, ran.value));
 		};
 
+		const inspect = async (
+			address: string,
+		): Promise<Result<Runtime.Held | undefined>> => {
+			const blocked = refused(address);
+			if (blocked !== undefined) return err(new Error(blocked));
+			if (!LOCAL_ADDRESS.test(address))
+				return err(new Error(`Not a local hc address: ${address}`));
+			const ran = await exec(["get", "--json", address]);
+			if (!ran.ok) return ran;
+			if (ran.value.code === NOT_FOUND) return ok(undefined);
+			if (ran.value.code !== 0) return err(failure(z, "get", ran.value));
+			return held(z, ran.value.stdout);
+		};
+
 		return {
 			name: "hc",
+			inspect,
 			missing: () => missing(),
 			start: async ({ run, title, argv, cwd, labels }) => {
 				const name = terminalName(run, title);
@@ -252,7 +301,8 @@ export namespace HcRuntime {
 					"--",
 					...argv,
 				]);
-				return started.ok ? ok(name) : started;
+				if (!started.ok) return started;
+				return startedSession(z, name, started.value);
 			},
 			get: async (terminal) => {
 				const blocked = refused(terminal);
@@ -282,14 +332,9 @@ export namespace HcRuntime {
 				if (!addresses.ok) return addresses;
 				const found: Runtime.Held[] = [];
 				for (const address of addresses.value) {
-					const ran = await exec(["get", "--json", address]);
-					if (!ran.ok) return ran;
-					// Removed since hc listed it.
-					if (ran.value.code === NOT_FOUND) continue;
-					if (ran.value.code !== 0) return err(failure(z, "get", ran.value));
-					const one = held(z, ran.value.stdout);
+					const one = await inspect(address);
 					if (!one.ok) return one;
-					found.push(one.value);
+					if (one.value) found.push(one.value);
 				}
 				return ok(found);
 			},

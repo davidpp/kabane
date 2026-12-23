@@ -51,6 +51,7 @@ export namespace Runs {
 	};
 
 	const TABLE = "jobs_runs";
+	const PENDING = "jobs_terminals";
 
 	/** What the store reads and writes with. */
 	type Store = Pick<Host, "store" | "z">;
@@ -95,6 +96,18 @@ export namespace Runs {
 			{
 				name: "add-jobs-run-reason",
 				up: (db) => db.run(`ALTER TABLE ${TABLE} ADD COLUMN reason TEXT`),
+			},
+			{
+				name: "track-local-job-terminals",
+				up: (db) => {
+					// Machine-local, never backfilled: a manual run can have the very same job target.
+					db.run(
+						`CREATE TABLE ${PENDING} (run_id TEXT PRIMARY KEY, address TEXT NOT NULL)`,
+					);
+					db.run(
+						`CREATE INDEX jobs_run_target ON ${TABLE} (target_kind, target_id, started_at DESC, id DESC)`,
+					);
+				},
 			},
 		],
 		// A run names its issue without owning it: deleting the issue keeps its runs.
@@ -245,14 +258,26 @@ export namespace Runs {
 		id: string,
 		session: string,
 		actor: string,
+		jobAddress?: string,
 	): Promise<Result<void>> =>
 		host.store.write((tx) => {
+			if (jobAddress !== undefined)
+				tx.db.run(`INSERT INTO ${PENDING} (run_id,address) VALUES (?,?)`, [
+					id,
+					jobAddress,
+				]);
 			tx.db.run(
 				`UPDATE ${TABLE} SET session = ?, updated_at = ?, updated_by = ?,
 				   version = version + 1 WHERE id = ?`,
 				[session, new Date().toISOString(), actor, id],
 			);
 			return tx.afterWrite(TABLE, "update", id);
+		});
+
+	export const release = (host: Store, id: string): Promise<Result<void>> =>
+		host.store.write((tx) => {
+			tx.db.run(`DELETE FROM ${PENDING} WHERE run_id = ?`, [id]);
+			return ok(undefined);
 		});
 
 	/** A run's new state and reason. A finished process gets an end timestamp. */
@@ -327,29 +352,75 @@ export namespace Runs {
 				if (!moved.ok) return moved;
 			}
 			const run = { ...recorded, machine: host.device };
-			if (seen.value.state === run.state && seen.value.reason === run.reason) {
-				current.push(run);
-				continue;
-			}
-			const written = await setState(
-				host,
-				run.id,
-				seen.value.state,
-				actor,
-				seen.value.reason,
-			);
-			if (!written.ok) return written;
-			current.push({
-				...run,
-				state: seen.value.state,
-				reason: seen.value.reason,
-				...(finished(seen.value.state)
-					? { endedAt: new Date().toISOString() }
-					: {}),
-			});
+			const updated = await observe(host, run, seen.value, actor);
+			if (!updated.ok) return updated;
+			current.push(updated.value);
 		}
 		return ok(current);
 	};
+
+	/** A failure is final even if the terminal has since disappeared. */
+	export const observe = async (
+		host: Store,
+		run: Run,
+		status: Status,
+		actor: string,
+	): Promise<Result<Run>> => {
+		if (
+			run.state === "failed" ||
+			(status.state === run.state && status.reason === run.reason)
+		)
+			return ok(run);
+		const written = await setState(
+			host,
+			run.id,
+			status.state,
+			actor,
+			status.reason,
+		);
+		if (!written.ok) return written;
+		return ok({
+			...run,
+			state: status.state,
+			reason: status.reason,
+			...(finished(status.state) ? { endedAt: new Date().toISOString() } : {}),
+		});
+	};
+
+	export type JobRun = { run: Run; address?: string };
+
+	/** Only the newest local run needs attention. Older ones matter while active or awaiting removal. */
+	export const forTick = (
+		host: Local,
+		scope: string,
+		job: string,
+	): Promise<Result<JobRun[]>> =>
+		host.store.read((db) => {
+			const where =
+				"target_kind = 'job' AND target_id = ? AND scope_uri = ? AND machine = ?";
+			const order = "ORDER BY started_at DESC, id DESC";
+			const params = [job, scope, host.device];
+			const rows = db
+				.query(`SELECT r.*, p.address FROM ${TABLE} r LEFT JOIN ${PENDING} p ON p.run_id = r.id
+				WHERE ${where} AND (state NOT IN ('ended','failed') OR p.address IS NOT NULL
+				  OR id = (SELECT id FROM ${TABLE} WHERE ${where} ${order} LIMIT 1))
+				${order}`)
+				.all(...params, ...params);
+			const result: JobRun[] = [];
+			for (const row of rows) {
+				const run = fromRow(host.z, row);
+				if (!run.ok) return run;
+				const parsed = host.z
+					.object({ address: host.z.string().nullable() })
+					.safeParse(row);
+				if (!parsed.success) return err(new Error(parsed.error.message));
+				result.push({
+					run: run.value,
+					address: parsed.data.address ?? undefined,
+				});
+			}
+			return ok(result);
+		});
 
 	/**
 	 * Stops the run's session in its runtime, at `terminal` when the caller found its address;

@@ -375,24 +375,22 @@ export namespace Jobs {
 
 	/**
 	 * What a fire does, given this machine's runs of the job (newest first) as their runtime
-	 * reports them: skip while one is in flight. Otherwise a `fresh` job stops the idle ones (a
-	 * harness stays at its prompt after its turn) and starts a new one; a `keep` job wakes the
-	 * newest idle one with the prompt, and starts one only when none is left.
+	 * reports them: skip while one is in flight. A `fresh` job always starts a new terminal;
+	 * cleanup belongs to tick, not replacement. A `keep` job wakes the newest idle one.
 	 */
 	export type Fire =
 		| { kind: "skip"; run: Runs.Run }
 		| { kind: "wake"; run: Runs.Run }
-		| { kind: "start"; stop: Runs.Run[] };
+		| { kind: "start" };
 
 	export const decide = (session: Session, runs: readonly Runs.Run[]): Fire => {
 		const busy = runs.find(
 			(run) => run.state !== "idle" && !Runs.finished(run.state),
 		);
 		if (busy) return { kind: "skip", run: busy };
-		const idle = runs.filter((run) => run.state === "idle");
-		if (session === "fresh") return { kind: "start", stop: idle };
-		const [newest] = idle;
-		return newest ? { kind: "wake", run: newest } : { kind: "start", stop: [] };
+		const newest =
+			session === "keep" ? runs.find((run) => run.state === "idle") : undefined;
+		return newest ? { kind: "wake", run: newest } : { kind: "start" };
 	};
 
 	/** What the hook reports when a run needs attention or finishes. */
