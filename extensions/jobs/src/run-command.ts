@@ -280,6 +280,8 @@ export type Start = {
 	/** The text the harness gets, given the new run's id. */
 	prompt: (runId: string) => string;
 	target?: Recipe.Target;
+	/** Only a job fire owns the terminal. A manual recipe can target the same job. */
+	jobFire?: boolean;
 	/** The recipe's inputs, already resolved and validated. */
 	inputs: Record<string, Recipe.Value>;
 	/** The command the prompt is appended to, as `Harness.choose` picked it. */
@@ -305,6 +307,7 @@ export const startRun = async (
 		recipe,
 		prompt,
 		target,
+		jobFire,
 		inputs,
 		harness,
 		actor,
@@ -361,14 +364,20 @@ export const startRun = async (
 					),
 				);
 	}
-	const session = await Runs.setSession(host, id, started.value, actor);
+	const session = await Runs.setSession(
+		host,
+		id,
+		started.value.name,
+		actor,
+		jobFire ? started.value.address : undefined,
+	);
 	if (!session.ok)
 		return err(
 			new Error(
-				`${runtime.name} session ${started.value} started, and run ${id} does not record it: ${session.error.message}`,
+				`${runtime.name} session ${started.value.name} started, and run ${id} does not record it: ${session.error.message}`,
 			),
 		);
-	const run = { ...stored.value, session: started.value };
+	const run = { ...stored.value, session: started.value.name };
 	const warnings: string[] = [];
 	if (target !== undefined) {
 		const logged = await host.record.log({

@@ -1,5 +1,5 @@
-// What a run starts in. A runtime starts a program, reports its state and ends it; the handle
-// `start` returns is the run's `session`, and only the runtime reads it. A terminal is optional:
+// What a run starts in. A runtime starts a program, reports its state and ends it; the name
+// `start` returns is the run's `session`. A terminal is optional:
 // a runtime without one has no `read`, `send` or `attach`, and `kabane runs` says so.
 import type { Result } from "@kabane/extension";
 import type { Runs } from "./runs";
@@ -9,8 +9,12 @@ export type Runtime = {
 	name: string;
 	/** Why the runtime cannot start anything here, or undefined. */
 	missing(): string | undefined;
-	/** Starts the program and resolves to its session, the runtime's own handle for it. */
-	start(start: Runtime.Start): Promise<Result<string>>;
+	/** The session name and the local address unique to this start. */
+	start(
+		start: Runtime.Start,
+	): Promise<Result<{ name: string; address: string }>>;
+	/** A local session at this address, including its identity; undefined once removed. */
+	inspect(address: string): Promise<Result<Runtime.Held | undefined>>;
 	get(session: string): Promise<Result<Runs.Status>>;
 	stop(session: string): Promise<Result<void>>;
 	/** The session's screen. */
@@ -48,5 +52,8 @@ export namespace Runtime {
 		/** The run its start labelled it with; undefined on a session kabane did not start. */
 		run?: string;
 		status: Runs.Status;
+		/** Changes when a reporting program completes another turn or changes status. */
+		turn?: number;
+		statusAt?: number;
 	};
 }

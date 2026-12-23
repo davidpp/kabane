@@ -1059,6 +1059,17 @@ Scripts that read run states should handle `error` for a live terminal reporting
 harness error and `failed` for an unsuccessful process exit. A live errored terminal
 remains available through `kabane runs read` and `kabane runs attach`.
 
+### Upgrading from 2.0.0-beta.6
+
+The jobs extension adds a machine-local table for the terminal addresses of new job runs.
+Follow the database backup instructions below before opening the upgraded tracker.
+
+Even between fires, `job tick` now stops idle `fresh` sessions. In both modes it removes
+the terminal and its screen after a clean exit or stop. Failed terminals and manual runs
+stay. Terminals started before the upgrade are not adopted for cleanup or reuse: a kept
+job starts a new conversation instead of waking an old idle terminal. Choose
+`--session keep` to reuse that new conversation. See [Jobs](recipes.md#jobs).
+
 ### Subsequent updates
 
 ```bash

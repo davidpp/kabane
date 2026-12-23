@@ -16,6 +16,7 @@ import type {
 } from "@kabane/extension";
 import { Harness } from "./harness";
 import { Inputs } from "./inputs";
+import { cleanJobRun, observeJobRun } from "./job-terminal";
 import { JobTick } from "./job-tick";
 import { Jobs } from "./jobs";
 import type { JobsHost } from "./jobs-host";
@@ -227,15 +228,22 @@ const decideFire = async (
 	found: Entry,
 	actor: string,
 ): Promise<Result<Jobs.Fire>> => {
-	const runs = await runsOf(d, found, actor);
-	return runs.ok
-		? ok(
-				Jobs.decide(
-					found.job.session,
-					runs.value.filter((run) => run.machine === d.host.device),
-				),
-			)
-		: runs;
+	const stored = await Runs.forTick(
+		d.host,
+		found.task.scopeUri ?? "",
+		found.task.id,
+	);
+	if (!stored.ok) return stored;
+	const runs: Runs.Run[] = [];
+	for (const one of stored.value) {
+		if (Runs.finished(one.run.state)) continue;
+		const seen = await observeJobRun(d, one, actor);
+		if (!seen.ok) return seen;
+		const { run, terminal } = seen.value;
+		if (run.state !== "idle" || terminal)
+			runs.push(terminal ? { ...run, session: terminal.address } : run);
+	}
+	return ok(Jobs.decide(found.job.session, runs));
 };
 
 const skipped = (short: string, run: Runs.Run): Result<string> =>
@@ -315,10 +323,6 @@ const fire = async (
 		if (!sent.ok) return sent;
 		line = `${short}: woke run ${run.id} (${run.recipe.name}) in ${run.runtime} terminal ${run.session}`;
 	} else {
-		for (const run of decision.stop) {
-			const stopped = await Runs.stop(d.host, d.runtime, run, ctx.actor);
-			if (!stopped.ok) return stopped;
-		}
 		const harness = await harnessOf(ctx, d.settings, root, {
 			job: job.harness,
 			recipe,
@@ -331,6 +335,7 @@ const fire = async (
 			recipe,
 			prompt,
 			target,
+			jobFire: true,
 			inputs,
 			harness: harness.value.argv,
 			actor: ctx.actor,
@@ -994,11 +999,8 @@ const notify = async (
 	ctx: Extension.Ctx,
 	one: Entry,
 	root: string | undefined,
+	run: Runs.Run,
 ): Promise<Result<string | undefined>> => {
-	const runs = await runsOf(d, one, ctx.actor);
-	if (!runs.ok) return runs;
-	const run = runs.value.find((r) => r.machine === d.host.device);
-	if (run === undefined) return ok(undefined);
 	const seen = await Jobs.seen(d.host, run.id);
 	if (!seen.ok) return seen;
 	if (seen.value === run.state) return ok(undefined);
@@ -1030,14 +1032,44 @@ const tick = async (d: Deps, ctx: Extension.Ctx): Promise<Outcome> => {
 	const lines: string[] = [];
 	// Paused jobs too: a run that waits on the human still does after its job is paused.
 	for (const one of found.value) {
-		const said = await notify(
-			d,
-			ctx,
-			one,
-			roots.value.get(one.task.scopeUri ?? ""),
+		const short = shortOf(one.task);
+		const stored = await Runs.forTick(
+			d.host,
+			one.task.scopeUri ?? "",
+			one.task.id,
 		);
-		if (!said.ok) lines.push(`${shortOf(one.task)}: ${said.error.message}`);
-		else if (said.value !== undefined) lines.push(said.value);
+		if (!stored.ok) {
+			lines.push(`${short}: ${stored.error.message}`);
+			continue;
+		}
+		for (const pending of stored.value) {
+			const seen = await observeJobRun(d, pending, ctx.actor);
+			if (!seen.ok) {
+				lines.push(`${short}: run ${pending.run.id}: ${seen.error.message}`);
+				continue;
+			}
+			if (pending === stored.value[0]) {
+				const said = await notify(
+					d,
+					ctx,
+					one,
+					roots.value.get(one.task.scopeUri ?? ""),
+					seen.value.run,
+				);
+				if (!said.ok) lines.push(`${short}: ${said.error.message}`);
+				else if (said.value !== undefined) lines.push(said.value);
+			}
+			const cleaned = await cleanJobRun(
+				d,
+				seen.value,
+				ctx.actor,
+				one.job.session === "fresh",
+			);
+			if (!cleaned.ok)
+				lines.push(
+					`${short}: cleanup of run ${pending.run.id}: ${cleaned.error.message}`,
+				);
+		}
 	}
 	for (const one of found.value) {
 		if (one.task.state !== "next") continue;

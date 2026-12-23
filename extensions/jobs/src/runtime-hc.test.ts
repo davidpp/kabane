@@ -27,6 +27,10 @@ const claude = (state: string) => ({
 it("maps hc's terminal state and the program's status word to a run state", () => {
 	expect(HcRuntime.stateOf(CLAUDE_WORKING)).toEqual({ state: "running" });
 	expect(HcRuntime.stateOf(claude("blocked"))).toEqual({ state: "waiting" });
+	expect(HcRuntime.stateOf(claude("starting"))).toEqual({ state: "live" });
+	expect(HcRuntime.stateOf({ ...claude("idle"), state: "unknown" })).toEqual({
+		state: "live",
+	});
 	for (const word of ["idle", "done"])
 		expect(HcRuntime.stateOf(claude(word))).toEqual({ state: "idle" });
 	expect(
@@ -78,6 +82,23 @@ it("passes --force to hc send, before the terminal and the text", () => {
 	]);
 });
 
+it("keeps the local address from hc run only for the requested name", () => {
+	const session = { name: "probe", address: "t1y4" };
+	expect(HcRuntime.startedSession(z, "probe", JSON.stringify(session))).toEqual(
+		ok(session),
+	);
+	expect(HcRuntime.startedSession(z, "other", JSON.stringify(session)).ok).toBe(
+		false,
+	);
+	expect(
+		HcRuntime.startedSession(
+			z,
+			"probe",
+			JSON.stringify({ ...session, address: "foreign/t1y4" }),
+		).ok,
+	).toBe(false);
+});
+
 it("names hc when it is not on PATH", () => {
 	expect(HcRuntime.missing("/nonexistent")).toContain(
 		"hc (herdr core) is not on PATH",
@@ -105,6 +126,7 @@ it("refuses an empty or blank terminal in every method before it looks for hc", 
 		for (const terminal of ["", "  "]) {
 			const calls = [
 				hc.get(terminal),
+				hc.inspect(terminal),
 				hc.read?.(terminal),
 				hc.send?.(terminal, "yes"),
 				hc.stop(terminal),
@@ -166,6 +188,7 @@ it("lists this machine's terminals with a given name from hc ls, and reads whose
 			name: "probe-fayp8z",
 			run: "01M962JCPG6Z64537XJCFAYP8Z",
 			status: { state: "idle" },
+			turn: 0,
 		}),
 	);
 	// A terminal kabane did not start carries no run.
@@ -175,6 +198,11 @@ it("lists this machine's terminals with a given name from hc ls, and reads whose
 			JSON.stringify({ ...SHELL_LIVE, address: "t1g0", labels: {} }),
 		),
 	).toEqual(
-		ok({ address: "t1g0", name: "kabane-probe-1", status: { state: "live" } }),
+		ok({
+			address: "t1g0",
+			name: "kabane-probe-1",
+			status: { state: "live" },
+			turn: 0,
+		}),
 	);
 });

@@ -7,6 +7,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	realpathSync,
 	rmSync,
 	writeFileSync,
@@ -101,6 +102,8 @@ const hostFor = (basePath: string): JobsHost => ({
 const scripted = () => {
 	const states = new Map<string, Runs.State>();
 	const started: Runtime.Start[] = [];
+	const addresses = new Map<string, { name: string; run: string }>();
+	const removed: string[] = [];
 	const stopped: string[] = [];
 	const got: string[] = [];
 	const sent: { session: string; text: string }[] = [];
@@ -111,7 +114,23 @@ const scripted = () => {
 			started.push(start);
 			const name = `${start.title}-${start.run.slice(-6).toLowerCase()}`;
 			states.set(name, "running");
-			return ok(name);
+			const address = "t" + started.length;
+			addresses.set(address, { name, run: start.run });
+			return ok({ name, address });
+		},
+		inspect: async (address) => {
+			const session = addresses.get(address);
+			if (!session) return ok(undefined);
+			return ok({
+				...session,
+				address,
+				status: { state: states.get(session.name) ?? "ended" },
+			});
+		},
+		remove: async (address) => {
+			removed.push(address);
+			addresses.delete(address);
+			return ok(undefined);
 		},
 		get: async (session) => {
 			got.push(session);
@@ -119,7 +138,7 @@ const scripted = () => {
 		},
 		stop: async (session) => {
 			stopped.push(session);
-			states.set(session, "ended");
+			states.set(addresses.get(session)?.name ?? session, "ended");
 			return ok(undefined);
 		},
 		send: async (session, text) => {
@@ -127,7 +146,7 @@ const scripted = () => {
 			return ok(undefined);
 		},
 	};
-	return { runtime, states, started, stopped, got, sent };
+	return { runtime, states, started, stopped, got, sent, removed, addresses };
 };
 
 let issue: { id: string; shortId: string; title: string };
@@ -823,7 +842,7 @@ describe("RecipeJobs", () => {
 		expect(hc.started).toHaveLength(1);
 		expect(hc.stopped).toEqual([]);
 		expect(hc.sent).toEqual([
-			{ session: first.session, text: hc.started[0]?.argv.at(-1) ?? "" },
+			{ session: "t1", text: hc.started[0]?.argv.at(-1) ?? "" },
 		]);
 		expect(value(await Runs.list(host, scopeUri))).toHaveLength(1);
 		hc.states.set(first.session, "ended");
@@ -832,8 +851,12 @@ describe("RecipeJobs", () => {
 		expect(value(await Runs.list(host, scopeUri))).toHaveLength(2);
 	});
 
-	describe("a job's check", () => {
+	describe("job tick", () => {
 		/** `kabane job <argv>` as the CLI runs it, from the board's project. */
+		let onAttention: string | undefined;
+		beforeEach(() => {
+			onAttention = undefined;
+		});
 		const job = async (runtime: Runtime, ...argv: string[]) =>
 			jobCommand(host, settingsSchema(z), runtime).run(parseArgs(argv), {
 				home,
@@ -842,8 +865,227 @@ describe("RecipeJobs", () => {
 				actor: "tester",
 				harnessMode: "auto",
 				device: "test",
-				settings: Settings.port(async () => ok([])),
+				settings: Settings.port(async () =>
+					ok(
+						onAttention
+							? [{ layer: "global", label: "test", value: { onAttention } }]
+							: [],
+					),
+				),
 			});
+		const startedJob = async (session: Jobs.Session = "fresh") => {
+			const { task, vault, scopeUri } = await vaultJob(session);
+			const hc = scripted();
+			await job(hc.runtime, "run", task.id);
+			const [first] = value(await Runs.list(host, scopeUri));
+			if (!first) throw new Error("job recorded no run");
+			const latest = async () =>
+				value(await Runs.find(host, scopeUri, first.id))[0];
+			return {
+				...hc,
+				task,
+				vault,
+				scopeUri,
+				first,
+				latest,
+				tick: () => job(hc.runtime, "tick"),
+			};
+		};
+
+		it("finishes an idle fresh job between fires, after attention and before removing its screen", async () => {
+			const hc = await startedJob();
+			hc.states.set(hc.first.session, "idle");
+			onAttention = 'echo "$KABANE_ATTENTION:$KABANE_RUN_STATE" >> hook';
+			const remove = hc.runtime.remove;
+			hc.runtime.remove = async (address) => {
+				expect(readFileSync(join(hc.vault, "hook"), "utf8")).toBe(
+					"finished:idle\n",
+				);
+				expect(await hc.latest()).toMatchObject({
+					state: "ended",
+					endedAt: expect.any(String),
+				});
+				return remove?.(address) ?? err(new Error("missing remove"));
+			};
+			expect((await hc.tick()).text).toContain("jobs.onAttention ran");
+			expect((await hc.tick()).text).toBe("");
+			expect(hc.started).toHaveLength(1);
+			expect(hc.stopped).toEqual(["t1"]);
+			expect(hc.removed).toEqual(["t1"]);
+			expect(readFileSync(join(hc.vault, "hook"), "utf8")).toBe(
+				"finished:idle\n",
+			);
+		});
+
+		it.each(Jobs.SESSIONS)(
+			"removes a clean %s exit even when the board recorded it first",
+			async (session) => {
+				const hc = await startedJob(session);
+				hc.states.set(hc.first.session, "ended");
+				const source = RecipeJobs.source({
+					host,
+					runtime: hc.runtime,
+					settings: settingsSchema(z),
+					actor: "tester",
+				});
+				const facts = value(await source.facts([hc.task.id]));
+				expect(facts[hc.task.id]?.runs[0]?.state).toBe("ended");
+				await hc.tick();
+				expect(hc.stopped).toEqual([]);
+				expect(hc.removed).toEqual(["t1"]);
+			},
+		);
+
+		it.each(["live", "running", "waiting", "error"] as const)(
+			"leaves %s sessions alone",
+			async (state) => {
+				const hc = await startedJob();
+				hc.states.set(hc.first.session, state);
+				await hc.tick();
+				expect((await hc.latest())?.state).toBe(state);
+				expect(hc.stopped).toEqual([]);
+				expect(hc.removed).toEqual([]);
+			},
+		);
+
+		it("keeps the idle conversation for the next fire", async () => {
+			const hc = await startedJob("keep");
+			hc.states.set(hc.first.session, "idle");
+			await hc.tick();
+			await job(hc.runtime, "run", hc.task.id);
+			expect(hc.sent[0]?.session).toBe("t1");
+			expect(hc.stopped).toEqual([]);
+			expect(hc.removed).toEqual([]);
+		});
+
+		it.each(Jobs.SESSIONS)(
+			"retains a failed %s terminal with its screen, reason and one notification",
+			async (session) => {
+				const hc = await startedJob(session);
+				const inspect = hc.runtime.inspect;
+				hc.runtime.inspect = async (address) => {
+					const now = value(await inspect(address));
+					return ok(
+						now && {
+							...now,
+							status: { state: "failed", reason: "exit code 5" },
+						},
+					);
+				};
+				onAttention = 'echo "$KABANE_ATTENTION:$KABANE_RUN_STATE" >> hook';
+				await hc.tick();
+				await hc.tick();
+				expect(await hc.latest()).toMatchObject({
+					state: "failed",
+					reason: "exit code 5",
+				});
+				expect(readFileSync(join(hc.vault, "hook"), "utf8")).toBe(
+					"error:failed\n",
+				);
+				expect(hc.removed).toEqual([]);
+			},
+		);
+
+		it.each(["resumed", "turn", "renamed", "relabelled", "replaced"])(
+			"does not stop a terminal %s after observation",
+			async (change) => {
+				const hc = await startedJob();
+				hc.states.set(hc.first.session, "idle");
+				const inspect = hc.runtime.inspect;
+				let calls = 0;
+				hc.runtime.inspect = async (address) => {
+					const now = value(await inspect(address));
+					if (!now || ++calls === 1) return ok(now);
+					if (change === "resumed") now.status.state = "running";
+					if (change === "turn") now.turn = 2;
+					if (change === "renamed") now.name = "other";
+					if (change === "relabelled") now.run = "someone-else";
+					if (change === "replaced") now.address = "t2";
+					return ok(now);
+				};
+				await hc.tick();
+				expect(hc.stopped).toEqual([]);
+				expect(hc.removed).toEqual([]);
+			},
+		);
+
+		it("retries removal without repeating the stop or blocking a due job", async () => {
+			const hc = await startedJob();
+			const other = await vaultJob();
+			hc.states.set(hc.first.session, "idle");
+			const remove = hc.runtime.remove;
+			hc.runtime.remove = async () => err(new Error("rm failed"));
+			const first = await hc.tick();
+			expect(first.text).toContain("rm failed");
+			expect(first.text).toContain(`${other.task.shortId}: started run`);
+			expect((await hc.latest())?.state).toBe("ended");
+			hc.runtime.remove = remove;
+			await hc.tick();
+			await hc.tick();
+			expect(hc.stopped).toEqual(["t1"]);
+			expect(hc.removed).toEqual(["t1"]);
+		});
+
+		it("reports a failed stop and keeps a failed exit after the retry", async () => {
+			const hc = await startedJob();
+			hc.states.set(hc.first.session, "idle");
+			hc.runtime.stop = async () => err(new Error("stop failed"));
+			expect((await hc.tick()).text).toContain("stop failed");
+			hc.runtime.stop = async () => {
+				hc.states.set(hc.first.session, "failed");
+				return ok(undefined);
+			};
+			await hc.tick();
+			expect((await hc.latest())?.state).toBe("failed");
+			expect(hc.removed).toEqual([]);
+		});
+
+		it("never removes a still-live terminal when a stop takes time", async () => {
+			const hc = await startedJob();
+			hc.states.set(hc.first.session, "idle");
+			hc.runtime.stop = async () => ok(undefined);
+			await hc.tick();
+			expect(hc.removed).toEqual([]);
+			hc.states.set(hc.first.session, "ended");
+			await hc.tick();
+			expect(hc.removed).toEqual(["t1"]);
+		});
+
+		it("does not adopt manual job targets, old archives or foreign runs, even at replacement", async () => {
+			const hc = await startedJob();
+			hc.states.set(hc.first.session, "ended");
+			await hc.tick();
+			for (const [name, state] of [
+				["manual", "idle"],
+				["old", "ended"],
+				["foreign", "idle"],
+			] as const) {
+				const id = Runs.newId();
+				value(
+					await Runs.insert(
+						host,
+						{
+							...hc.first,
+							id,
+							state,
+							session: name,
+							machine: name === "foreign" ? "elsewhere" : host.device,
+						},
+						"tester",
+					),
+				);
+				hc.states.set(name, state);
+				hc.addresses.set(name, { name, run: id });
+			}
+			await hc.tick();
+			await job(hc.runtime, "run", hc.task.id);
+			expect(hc.started).toHaveLength(2);
+			expect(hc.removed).toEqual(["t1"]);
+			expect(hc.stopped).toEqual([]);
+			expect(hc.got).not.toContain("foreign");
+			expect(hc.got).not.toContain("old");
+		});
+
 		const firedAt = async (id: string) =>
 			value(await Jobs.all(host)).find((j) => j.taskId === id)?.lastFiredAt;
 
