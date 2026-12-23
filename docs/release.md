@@ -8,9 +8,11 @@ it. Nothing is published to npm: the npm package `kabane` stops at `1.0.0-beta.0
 `kabane update` on a Bun install says releases moved to GitHub and prints the brew and installer
 commands.
 
-A release is **human-triggered**. Agents never run `bun run release` without `--dry-run`,
-dispatch `release.yml` with `publish=true`, push release tags or change release settings. A
-`publish=false` dispatch and the local checks below publish nothing and are safe.
+A release is **human-triggered**. A maintainer either runs `bun run release` or explicitly asks
+an agent to run it for that release. A merge, a passing check or permission to publish a
+previous release is not a request to publish. Without an explicit request, agents may run
+`bun run release --dry-run` or dispatch `release.yml` with `publish=false` only. Agents never
+push release tags or dispatch publication outside the release command, or change release settings.
 
 ## One command from a version to a published release
 
