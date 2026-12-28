@@ -37,14 +37,14 @@
 		"clean": "bun run --filter '*' clean"
 	},
 	"devDependencies": {
-		"@types/bun": "1.4.5",
+		"@types/bun": "1.5.0",
 		"dts-bundle-generator": "10.0.0",
-		"jscpd": "5.4.3",
-		"knip": "6.48.0",
-		"lefthook": "2.2.3",
-		"oxfmt": "0.80.0",
-		"oxlint": "1.95.0",
-		"oxlint-tsgolint": "7.0.2008",
+		"jscpd": "5.4.4",
+		"knip": "6.57.0",
+		"lefthook": "2.3.3",
+		"oxfmt": "0.84.0",
+		"oxlint": "1.99.0",
+		"oxlint-tsgolint": "7.1.2000",
 		"tsgo": "npm:typescript@7.0.2",
 		"typescript": "6.0.3",
 		"zod": "4.6.7"
